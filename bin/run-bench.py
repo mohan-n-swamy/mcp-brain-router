@@ -247,7 +247,7 @@ def _attachment_text(fixture: dict, scratch: str) -> str:
         # Same bases as validate-fixtures.py, or a fixture the validator accepts can
         # fail here: f3's attachment is a memory-dir file, and vault-relative
         # resolution alone refused all three of its trials on the first full run.
-        MEMORY = pathlib.Path.home() / ".claude/projects/-Users-mohannarayanswamy-code-workshop/memory"
+        MEMORY = pathlib.Path.home() / ".claude/projects/-Users-mohan-n-swamy-code-workshop/memory"
         src = q if q.is_absolute() else next(
             (b / q for b in (vault, SPEC, MEMORY, MEMORY.parent) if (b / q).exists()), vault / q)
         dst = box / src.name

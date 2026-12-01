@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = {text = "MIT"}
 authors = [
-    {name = "Mohan", email = "mail.n.mohan@gmail.com"}
+    {name = "Mohan", email = "mohan-n-swamy@users.noreply.github.com"}
 ]
 keywords = ["mcp", "llm", "routing", "deepseek", "grok", "codex", "claude"]
 classifiers = [

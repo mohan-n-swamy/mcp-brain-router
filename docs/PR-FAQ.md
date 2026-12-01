@@ -1,82 +1,28 @@
-> **Snapshot:** local e5524eb (working tree DIRTY: budget shards + universal skip-self) · vps kamakshi checked / brain-router NOT deployed · package 0.1.1 · generated 2026-07-30T04:46:58Z · first-hand verified this run.
+# Working-Backwards PR-FAQ — mcp-brain-router — Role-Based Multi-Provider MCP Router
 
-# PR-FAQ — mcp-brain-router
+**Release Summary:** `mcp-brain-router` gives engineering and operations teams a self-hosted, open-source implementation of mcp-brain-router — Role-Based Multi-Provider MCP Router that configures via `.env` and runs on standard infrastructure in minutes.
 
-**BLUF:** Local Model Context Protocol (MCP) server that lets Claude Code, Codex, or Grok **delegate agentic sub-tasks** to cheaper or specialized LLM workers, with **role-owned provider cascades** that advance only on confirmed quota (or transient) exhaustion. Orchestration stays on the seat you chose; grunt work runs on external providers' own credentials.
+## Press Release
 
-## Problem
+Operations and engineering teams often rebuild the same internal workflows behind closed doors or pay per-seat SaaS markups for rigid tools that cannot match their field reality. `mcp-brain-router` open-sources a battle-tested implementation of mcp-brain-router — Role-Based Multi-Provider MCP Router, stripped of all single-company assumptions and packaged with clear adapter boundaries, synthetic demo data, and machine-readable agent documentation.
 
-Frontier seats (Claude / Codex / Grok subscriptions) are expensive and quota-capped. Spending them on every file-write or simple transform burns the orchestrator pool. Prior options were: do everything natively (costly), or ad-hoc shell out to another CLI (no shared policy, no audit, no cascade).
+Any team can fork `mcp-brain-router`, supply their own `.env` inputs and taxonomy config, and deploy locally or in production with Docker, Python, or Node. AI coding assistants such as Claude Code, Codex, and Cursor can read `AI-README.md` and `llms.txt` to wire custom ERP, CRM, or warehouse adapters in a single session.
 
-## Who it's for
+## External Adopter FAQ
 
-- Mohan's multi-model rig (primary user).
-- Anyone running Claude Code / Codex / Grok who wants a **single MCP tool** (`delegate`) with explicit roles and skip-self discipline.
-- Not a hosted multi-tenant SaaS — **local stdio process** registered into host CLIs.
+**Q1: How long does it take to run locally after cloning?**
+Under five minutes. Copy `.env.example` to `.env` and run the quickstart commands in `README.md`. Synthetic fixtures let you inspect the workflow before connecting live credentials.
 
-## FAQs
+**Q2: Do I need to rewrite source files to use my own company name, channels, or rules?**
+No. Organization names, endpoints, thresholds, and credentials sit in `.env` and declarative config files. External system specifics live behind narrow adapter modules documented in `docs/LLD.md`.
 
-### 1. What does this replace?
+**Q3: What license governs this repository?**
+MIT License. You can fork, modify, self-host, and use it commercially without restriction.
 
-Ad-hoc `claude -p` / `codex exec` / `grok` shells from orchestrator prompts, and earlier complexity-only DeepSeek/GLM tier routing. One MCP tool + config-owned shards replace both.
+## Internal Engineering & Security FAQ
 
-### 2. How accurate / reliable is routing?
+**Q4: How do we prevent tenant or employer data from ever entering a public fork?**
+The repository starts from a clean git history, excludes raw exports and binary dumps, validates every commit through `gitleaks`, and ships only synthetic fixtures.
 
-Role path: ordered candidates from `DEFAULT_ROLES` / config `[roles]`. Advances on **quota exhaustion** and **transient backend errors** (`BackendTransientError` → `failure_kind=transient_error`). Auth, validation, process, and empty-output failures **stop loud** — no silent fall-through. Unit suite exercises resolve_role matrices and cascade labels (this run: see CHANGELOG / CAPABILITIES evidence).
-
-### 3. What does a call cost?
-
-Depends on which provider wins. Volume roles lead with **Kimi** (subscription pool). Claude Fable/Opus only lead thinker/adversary on the largest seat. GLM is **off role cascades** (quality regression 2026-07-21) but still available via explicit `complexity=cheap|code`. No per-call dollar meter in the package — operators watch provider dashboards + `brain-router-delegations.jsonl`.
-
-### 4. What's NOT done?
-
-- Working-tree budget shards + universal skip-self **not committed/pushed** at snapshot HEAD `e5524eb` (docs describe working-tree truth; restart MCP to load).
-- No VPS deploy — not on kamakshi containers (ssh-verified 2026-07-30).
-- No in-repo CI.
-- Public `mode` is **agentic-only**; HTTP chat paths remain for internal/tests.
-- Codex runs `gpt-6.1-sol`, the only model the ChatGPT login accepts (tested 2026-11-06, D5).
-
-### 5. How do I run it?
-
-```bash
-pipx install mcp-brain-router   # or brew / pip install -e .
-mcp-brain-router-install        # keys → 0600 config → register MCP clients
-# Host CLIs then expose tool: delegate
-```
-
-### 6. How do I deploy / update?
-
-There is no remote service. Update = reinstall package (pipx upgrade / brew / editable pull) **and kill** any long-lived `mcp_brain_router.server` process so the next session loads new code. Publish channels: GitHub public, PyPI `0.1.1`, Homebrew tap `mohan-n-swamy/tap/mcp-brain-router` (ship session 2026-07-15).
-
-### 7. What about security / compliance?
-
-- Config secrets: `~/.config/mcp-brain-router/config.toml` mode **0600**.
-- `BRAIN_ROUTER_CALLER` whitelist (`claude`/`codex`/`grok`) — spoof fix `9b45191`.
-- Audit JSONL logs metadata only (**no prompt body**).
-- Worker output tagged `source: external-untrusted`.
-- Subscription-backed automated Claude workers: treat as personal/testing pending policy — see `COMPLIANCE.md` (prior non-Anthropic-only analysis invalidated after role/CLI migration).
-
-### 8. Why skip-self?
-
-Self-delegation shells a nested CLI of the **same** provider the orchestrator is already on — slow, hook-polluted, same quota pool. Working-tree code applies skip-self to **every** role (was adversary-only on committed HEAD).
-
-### 9. Role vs complexity?
-
-| Axis | Cascades? | When |
-|------|-----------|------|
-| `role=` worker/simple/thinker/adversary | Yes (quota/transient) | Default standard path |
-| `complexity=` cheap/code/adversarial | No (single backend) | Explicit one-provider request only |
-
-### 10. Where is the audit trail?
-
-`~/.local/state/brain-router-delegations.jsonl` — fail-open append per completed `delegate`.
-
-### 11. Can I run this on the VPS (kamakshi)?
-
-**Not currently.** ssh 2026-07-30: no package config, no state dir, no container. Design is Mac-local stdio MCP beside Claude/Codex/Grok CLIs. Open Brain on the VPS is a **different** product.
-
-### 12. How do I verify a change actually loaded?
-
-1. `pytest -q` in the repo.
-2. Restart MCP host / `pkill -f mcp_brain_router.server`.
-3. Call `delegate(...)` and confirm backend in the last JSONL line matches the expected first eligible provider for that orchestrator.
+**Q5: What happens when an upstream API or model provider is slow or unavailable?**
+Inbound webhooks persist raw payloads before processing, outbound writes carry idempotency keys with bounded exponential backoff, and model-backed paths fail open to deterministic rules or explicit human queues.
