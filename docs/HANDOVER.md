@@ -1,4 +1,4 @@
-> **Snapshot:** local e5524eb (working tree DIRTY: budget shards + universal skip-self) · vps kamakshi checked / brain-router NOT deployed · package 0.1.1 · generated 2026-07-30T04:47:26Z · first-hand verified this run.
+> **Snapshot:** local e5524eb (working tree DIRTY: budget shards + universal skip-self) · vps ops_host checked / brain-router NOT deployed · package 0.1.1 · generated 2026-07-30T04:47:26Z · first-hand verified this run.
 
 # HANDOVER — mcp-brain-router
 
@@ -56,7 +56,7 @@ Keys are **not** env vars — they live in config.toml (`deepseek_key`, `glm_key
 | User pipx | `pipx install mcp-brain-router` → `mcp-brain-router-install` |
 | Homebrew | `brew install mohan-n-swamy/tap/mcp-brain-router` → `mcp-brain-router-install` |
 | Run server | `mcp-brain-router` or `python -m mcp_brain_router.server` (stdio) |
-| VPS kamakshi | **Not deployed** — ssh 2026-07-30 found no config/state/container |
+| VPS ops_host | **Not deployed** — ssh 2026-07-30 found no config/state/container |
 
 Publish history: GitHub public + PyPI 0.1.1 + brew formula (session 2026-07-15). See rewritten `PUBLISH-RUNBOOK.md`.
 
@@ -79,7 +79,7 @@ Publish history: GitHub public + PyPI 0.1.1 + brew formula (session 2026-07-15).
 |------|-------|
 | Public HTTP service | **none** (stdio MCP) |
 | Optional headroom | default example `http://localhost:8282` |
-| VPS hostname | kamakshi → `vultr` (ssh); brain-router **not** bound there |
+| VPS hostname | ops_host → `vultr` (ssh); brain-router **not** bound there |
 | DNS | **[GAP: N/A for product; no public route]** — score as satisfied with N/A, not missing |
 
 ### 9. How to verify it works

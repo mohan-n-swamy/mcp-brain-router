@@ -1,4 +1,4 @@
-> **Snapshot:** local e5524eb (working tree DIRTY: budget shards + universal skip-self) · vps kamakshi checked / brain-router NOT deployed · package 0.1.1 · generated 2026-07-30T04:47:26Z · first-hand verified this run.
+> **Snapshot:** local e5524eb (working tree DIRTY: budget shards + universal skip-self) · vps ops_host checked / brain-router NOT deployed · package 0.1.1 · generated 2026-07-30T04:47:26Z · first-hand verified this run.
 
 # CAPABILITIES — mcp-brain-router
 

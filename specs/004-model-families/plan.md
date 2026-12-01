@@ -2,7 +2,7 @@
 
 Mohan, 2026-11-26: "the brain router needs to know all that is available across providers
 and use that, so claude direct sonnet and agy sonnet are different but equivalent; same
-with gpt-oss on antigravity and on annapurna. The idea is to optimise performance with
+with gpt-oss on antigravity and on linux_worker. The idea is to optimise performance with
 cost. The floor is set by job and tier."
 
 This extends his 2026-10-01 rule (deck.py): best result first, lowest cost second, where
@@ -26,7 +26,7 @@ placed by hand (PR #30). Nothing in the router knows they are the same model, so
    - `claude-sonnet-5-5`: `anthropic` (low..max), `antigravity` as `agy-claude-sonnet-5-5` (low..high)
    - `claude-opus-5-5`: `anthropic` (low..max), `antigravity` (low..high)
    - `gemini-4-*`: `antigravity` only
-   - `gpt-oss-20b`: `ollama` (annapurna). `gpt-oss-120b`: `antigravity` until it retires
+   - `gpt-oss-20b`: `ollama` (linux_worker). `gpt-oss-120b`: `antigravity` until it retires
      2026-11-30. These are **not** one family: 20b and 120b are different models.
 2. **Roles name families at a level: that is the floor.** The job (role) and tier pick
    the family and level; the router may serve it by any route that reaches that level.
@@ -40,7 +40,7 @@ placed by hand (PR #30). Nothing in the router knows they are the same model, so
 4. **A28 by family vendor.** Skip-self compares the family's maker (Claude, Gemini,
    Grok, GPT-OSS), not the billing provider. Fixes PR #30 finding 1 when the caller's
    model is known.
-5. **Orange unchanged.** `claude_only` keeps only routes with provider `anthropic`.
+5. **Restricted unchanged.** `claude_only` keeps only routes with provider `anthropic`.
 
 ## What changes for a caller
 
@@ -91,5 +91,5 @@ Deferred (follow-ups, not in #32):
   (`agy models`, ollama tags).
 - Same-family routes order by COST_ORDER, and quota hot moves only that provider.
 - A Claude caller's adversary never resolves to any Claude-family route.
-- Class orange resolves only to `anthropic` routes.
+- Class restricted resolves only to `anthropic` routes.
 - Level floor: no `max`/`xhigh` slot resolves to a route capped at `high`.
