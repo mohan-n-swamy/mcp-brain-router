@@ -202,7 +202,7 @@ async def test_restricted_adversary_from_claude_refuses():
     run.assert_not_awaited()
 
 
-async def test_host_default_orange_and_unknown_class():
+async def test_host_default_restricted_and_unknown_class():
     with patch.object(server, "route_assignment", AsyncMock()) as run:
         out = await _walk(_cfg(default_class="restricted"), "adversary")
         bad = await _walk(_cfg(), "worker", data_class="work")

@@ -57,7 +57,7 @@ def test_adversary_may_use_agy_claude_for_grok_caller():
     assert a.model == "agy-claude-opus-5-5-high"
 
 
-def test_class_orange_never_reaches_agy_claude():
+def test_class_restricted_never_reaches_agy_claude():
     cfg = Config(roles={"coder": ["agy-claude-sonnet-5-5-high", "claude-sonnet-5-5"]})
     a = resolve_role(Role("coder"), "claude", cfg, mode="agentic", claude_only=True)
     assert a.provider is Provider.ANTHROPIC and a.model == "claude-sonnet-5-5"

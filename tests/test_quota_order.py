@@ -266,7 +266,7 @@ def test_naive_iso_is_utc_and_bad_reset_drops_bucket(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_quota_ordered_respects_orange_aliases_and_custom_order():
+async def test_quota_ordered_respects_host_aliases_and_custom_order():
     t = time.time()
     # (c) claude_only (class restricted) does nothing and attaches no quota_note
     cfg = _cfg()
