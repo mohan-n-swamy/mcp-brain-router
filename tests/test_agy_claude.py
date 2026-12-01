@@ -1,5 +1,5 @@
 """Claude served through Antigravity (`agy-claude-*`, Mohan 2026-11-26): it bills the
-Google AI Ultra quota, never reviews a Claude caller (A28) and never takes class orange."""
+Google AI Ultra quota, never reviews a Claude caller (A28) and never takes class restricted."""
 from __future__ import annotations
 
 import json

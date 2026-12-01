@@ -165,7 +165,7 @@ def resolve_role(
     skip_models: model ids that already failed this walk. A failed model skips
     only itself; exhausted_providers (quota) skips every model of a provider.
 
-    claude_only (data class `orange`): every non-Anthropic candidate is out, in
+    claude_only (data class `restricted`): every non-Anthropic candidate is out, in
     the deck path and the legacy walk alike, so the walk ends in a refusal
     instead of falling through to another provider.
 
@@ -283,7 +283,7 @@ def _same_brain(model: str, provider: Provider, owner: Provider) -> bool:
 
 
 def _eligible(role: Role, provider: Provider, claude_only: bool) -> bool:
-    """Class orange reaches Claude only; Ollama answers short `simple` text only."""
+    """Class restricted reaches Claude only; Ollama answers short `simple` text only."""
     if claude_only and provider is not Provider.ANTHROPIC:
         return False
     return provider is not Provider.OLLAMA or role is Role.SIMPLE
@@ -706,7 +706,7 @@ def _validate_credentials(backend_name: str, config: Config) -> None:
             raise BackendUnavailableError("grok", "Grok not enabled or not available on PATH")
     elif backend_name == "antigravity":
         # No enable flag: availability is the binary itself, so a host with no
-        # agy (arunachala) skips for free and a host with one needs no config.
+        # agy (workstation_host) skips for free and a host with one needs no config.
         if "/" not in backends._AGY_BIN or not os.access(backends._AGY_BIN, os.X_OK):
             raise BackendUnavailableError("antigravity", "agy not found on PATH")
     elif backend_name == "kimi":

@@ -1,6 +1,6 @@
 """Delegation policy (lean-rig PLAN §6, invariant I22); scripts/policy-check.sh runs it.
 
-Proves: the D5 role orders, the data class (orange reaches Claude only and
+Proves: the D5 role orders, the data class (restricted reaches Claude only and
 refuses), the preamble, one deadline per call, the walk past three failed
 backends, gpt-oss's cold skip and lock, Grok's final message from a narrated
 answer, Codex's closed stdin and the review sandbox's denials.
@@ -54,7 +54,7 @@ def _gpt_oss_lock_in_tmp(tmp_path, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _agy_present(monkeypatch):
-    """agy availability is the binary itself; hosts without one (arunachala)
+    """agy availability is the binary itself; hosts without one (workstation_host)
     must not change what these walk tests mean."""
     monkeypatch.setattr(backends, "_AGY_BIN", "/bin/sh")
 
@@ -150,8 +150,8 @@ def test_codex_default_model_is_sol():
 
 def test_resolve_class():
     assert policy.resolve_class(None, None) == "personal"
-    assert policy.resolve_class(None, "orange") == "orange"
-    assert policy.resolve_class(" Orange ", "personal") == "orange"
+    assert policy.resolve_class(None, "restricted") == "restricted"
+    assert policy.resolve_class(" Restricted ", "personal") == "restricted"
     with pytest.raises(ValueError):
         policy.resolve_class("work", None)
 
@@ -159,27 +159,27 @@ def test_resolve_class():
 def _forbid(*names):
     """Patch these backend entry points to fail the test if the walk reaches them."""
     def boom(*a, **k):
-        raise AssertionError("a non-Claude backend was called for class orange")
+        raise AssertionError("a non-Claude backend was called for class restricted")
     return [patch.object(backends, n, AsyncMock(side_effect=boom) if n == "call_deepseek"
                          else MagicMock(side_effect=boom)) for n in names]
 
 
-async def test_orange_reaches_claude_only():
+async def test_restricted_reaches_claude_only():
     patches = _forbid("call_kimi", "call_grok", "call_deepseek", "call_codex", "call_fm")
     for p in patches:
         p.start()
     try:
         with patch.object(backends, "call_anthropic_agentic",
                           return_value={"content": "ok", "usage": None}):
-            out = await _walk(_cfg(), "worker", data_class="orange")
+            out = await _walk(_cfg(), "worker", data_class="restricted")
     finally:
         for p in patches:
             p.stop()
-    assert (out["backend"], out["model"], out["class"]) == ("anthropic-cli", "claude-sonnet-5-5", "orange")
+    assert (out["backend"], out["model"], out["class"]) == ("anthropic-cli", "claude-sonnet-5-5", "restricted")
     assert out["tried"] == ["anthropic-cli"]
 
 
-async def test_orange_refuses_rather_than_falls_through():
+async def test_restricted_refuses_rather_than_falls_through():
     patches = _forbid("call_kimi", "call_grok", "call_deepseek", "call_codex")
     for p in patches:
         p.start()
@@ -187,7 +187,7 @@ async def test_orange_refuses_rather_than_falls_through():
         failing = BackendError("claude down", backend="anthropic-cli",
                                failure_kind="process_error", elapsed_ms=200_000)
         with patch.object(backends, "call_anthropic_agentic", side_effect=failing):
-            out = await _walk(_cfg(), "worker", data_class="orange")
+            out = await _walk(_cfg(), "worker", data_class="restricted")
     finally:
         for p in patches:
             p.stop()
@@ -195,16 +195,16 @@ async def test_orange_refuses_rather_than_falls_through():
     assert out["backend"] == "none" and out["tried"] == ["anthropic-cli"]
 
 
-async def test_orange_adversary_from_claude_refuses():
+async def test_restricted_adversary_from_claude_refuses():
     with patch.object(server, "route_assignment", AsyncMock()) as run:
-        out = await _walk(_cfg(), "adversary", data_class="orange")
+        out = await _walk(_cfg(), "adversary", data_class="restricted")
     assert out["failure_kind"] == "class_refused"
     run.assert_not_awaited()
 
 
 async def test_host_default_orange_and_unknown_class():
     with patch.object(server, "route_assignment", AsyncMock()) as run:
-        out = await _walk(_cfg(default_class="orange"), "adversary")
+        out = await _walk(_cfg(default_class="restricted"), "adversary")
         bad = await _walk(_cfg(), "worker", data_class="work")
     assert out["failure_kind"] == "class_refused"
     assert bad["failure_kind"] == "validation_error"
@@ -218,8 +218,8 @@ async def test_mcp_tool_takes_class():
     role = AsyncMock(return_value={"answer": "ok"})
     with patch.object(server, "_delegate_role_impl", role):
         await srv.call_tool("delegate", {"role": "worker", "prompt": "p", "orchestrator": "claude",
-                                         "cwd": "/tmp", "class": "orange"})
-    assert role.await_args.kwargs["data_class"] == "orange"
+                                         "cwd": "/tmp", "class": "restricted"})
+    assert role.await_args.kwargs["data_class"] == "restricted"
 
 
 # ── Preamble ────────────────────────────────────────────────────────────────
@@ -606,16 +606,16 @@ def test_sandbox_refusals(tree):
         if config is not None:
             (h / ".config" / "mcp-brain-router" / "config.toml").write_text(config)
         return {"HOME": str(h), "BRAIN_ROUTER_BWRAP": "/bin/true"}
-    personal, orange = home("personal"), home("orange", 'default_class = "orange"\n')
+    personal, restricted = home("personal"), home("restricted", 'default_class = "restricted"\n')
     wt = str(tree / "wt")
     assert _sandbox("--class", "personal", wt, "--", "/bin/true", env=personal).returncode == 0
-    assert _sandbox("--class", "orange", wt, "--", "/bin/true", env=personal).returncode == 3
-    assert _sandbox(wt, "--", "/bin/true", env=orange).returncode == 3
-    # The Orange host refuses even a caller that names personal, in either quoting.
-    assert _sandbox("--class", "personal", wt, "--", "/bin/true", env=orange).returncode == 3
-    single = home("single", "default_class = 'orange'\n")
+    assert _sandbox("--class", "restricted", wt, "--", "/bin/true", env=personal).returncode == 3
+    assert _sandbox(wt, "--", "/bin/true", env=restricted).returncode == 3
+    # The Restricted host refuses even a caller that names personal, in either quoting.
+    assert _sandbox("--class", "personal", wt, "--", "/bin/true", env=restricted).returncode == 3
+    single = home("single", "default_class = 'restricted'\n")
     assert _sandbox("--class", "personal", wt, "--", "/bin/true", env=single).returncode == 3
-    broken = home("broken", 'default_class = "orange\n')
+    broken = home("broken", 'default_class = "restricted\n')
     assert _sandbox("--class", "personal", wt, "--", "/bin/true", env=broken).returncode == 3
     assert _sandbox("--class", "personal", personal["HOME"], "--", "/bin/true",
                     env=personal).returncode == 3

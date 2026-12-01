@@ -1,4 +1,4 @@
-> **Snapshot:** main `3cab472` on kedarnath, annapurna and arunachala, read with `git log` on each host on 2026-11-25. The sections below the 2026-11-25 entry, and the other files in `docs/`, are a snapshot of 2026-07-30 and are stale.
+> **Snapshot:** main `3cab472` on mac_host, linux_worker and workstation_host, read with `git log` on each host on 2026-11-25. The sections below the 2026-11-25 entry, and the other files in `docs/`, are a snapshot of 2026-07-30 and are stale.
 
 # CHANGELOG — mcp-brain-router
 
@@ -14,7 +14,7 @@ The state now. The one definition of a role is `config.ROLES`; the README block 
 | 26 | `tools` is `none`, `read` or `write`; coder and qa default to write, explorer to read, the rest to none. Grok and Antigravity honour it on the same terms as Claude. Write mode has no containment on any provider. Antigravity read mode reads named files and cannot search or list. The response reports the tools mode that ran |
 | 27 | `mcp-brain-router delegate --role <role>` and `mcp-brain-router roles` from the shell, for scripts and scheduled jobs. Exit 0 on an answer, 1 otherwise |
 
-Suite on the branch of PR 27: 571 passed, 2 failed, 2 skipped on kedarnath (macOS). The failures predate these PRs: `test_deck_and_router_provider_names_agree_on_every_live_card` and `test_sandbox_refusals` (Linux only). `test_real_agy_one_shot_is_lean_with_the_rig_plugin_installed` is a live token-count test that fails on some runs.
+Suite on the branch of PR 27: 571 passed, 2 failed, 2 skipped on mac_host (macOS). The failures predate these PRs: `test_deck_and_router_provider_names_agree_on_every_live_card` and `test_sandbox_refusals` (Linux only). `test_real_agy_one_shot_is_lean_with_the_rig_plugin_installed` is a live token-count test that fails on some runs.
 
 Known and open:
 

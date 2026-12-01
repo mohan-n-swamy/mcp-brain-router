@@ -47,11 +47,11 @@ def deadline_seconds(role: str) -> int:
     return r.deadline_s if r else DEFAULT_DEADLINE_SECONDS
 
 
-# Data classes. `orange` (Orange work; the Orange host's default) reaches Claude
+# Data classes. `restricted` (Restricted work; the Restricted host's default) reaches Claude
 # only and refuses rather than falls through. An unknown class is an error, not
-# a silent default: a typo must never route Orange data to another provider.
-ORANGE = "orange"
-CLASSES = (ORANGE, "personal")
+# a silent default: a typo must never route Restricted data to another provider.
+RESTRICTED = "restricted"
+CLASSES = (RESTRICTED, "personal")
 
 
 def resolve_class(requested: Optional[str], host_default: Optional[str]) -> str:

@@ -101,7 +101,7 @@ class TestConfigPersistence:
             deepseek_key="test_ds_key",
             codex_enabled=True,
             headroom_base_url="http://localhost:8000",
-            default_class="orange",
+            default_class="restricted",
             roles={"worker": ["kimi", "gpt-6.1-sol", "sonnet-worker"]},
         )
         original.save()
@@ -112,7 +112,7 @@ class TestConfigPersistence:
         assert loaded.deepseek_key == original.deepseek_key
         assert loaded.codex_enabled == original.codex_enabled
         assert loaded.headroom_base_url == original.headroom_base_url
-        assert loaded.default_class == "orange"
+        assert loaded.default_class == "restricted"
         # D5 orders live in the repo; a host [roles] table never routes.
         assert loaded.roles == DEFAULT_ROLES
 
@@ -156,12 +156,12 @@ class TestConfigPersistence:
         config_file = temp_config_dir / "config.toml"
         monkeypatch.setattr(config_module, "CONFIG_FILE", config_file)
         monkeypatch.setattr(install, "CONFIG_FILE", config_file)
-        Config(grok_enabled=True, default_class="orange").save()
+        Config(grok_enabled=True, default_class="restricted").save()
 
         install.write_config("ds-new", True, "gpt-6.1-sol", None)
         loaded = Config.load()
         assert loaded.grok_enabled is True
-        assert loaded.default_class == "orange"
+        assert loaded.default_class == "restricted"
         assert loaded.roles == DEFAULT_ROLES
 
 

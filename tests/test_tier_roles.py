@@ -42,7 +42,7 @@ async def test_adversarial_tier_with_explicit_model_reaches_codex():
 
 
 @pytest.mark.asyncio
-async def test_orange_adversarial_tier_walks_the_adversary_role():
+async def test_restricted_adversarial_tier_walks_the_adversary_role():
     role_call = AsyncMock(return_value={"error": "refused", "backend": "none"})
     with (
         patch.object(server, "_load_config", return_value=Config(codex_enabled=True)),
@@ -51,10 +51,10 @@ async def test_orange_adversarial_tier_walks_the_adversary_role():
         patch.object(server, "_delegate_role_impl", role_call),
         patch.object(server, "_log_delegation"),
     ):
-        await server._delegate_impl("adversarial", "p", cwd="/tmp", data_class="orange")
+        await server._delegate_impl("adversarial", "p", cwd="/tmp", data_class="restricted")
     route_call.assert_not_awaited()
     role_call.assert_awaited_once_with("adversary", "p", "claude", mode="agentic", cwd="/tmp",
-                                       data_class="orange", tools="none")
+                                       data_class="restricted", tools="none")
 
 
 @pytest.mark.asyncio

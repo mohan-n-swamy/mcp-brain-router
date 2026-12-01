@@ -192,7 +192,7 @@ _CC_BRAIN_BIN = _resolve_bin("cc-brain")
 # The router runs it tools-off in an empty temp dir (call_grok).
 _GROK_BIN = _resolve_bin("grok")
 # Antigravity CLI (`agy`, Google login, no API key). Homebrew puts it in
-# /opt/homebrew/bin (kedarnath), the installer in ~/.local/bin (annapurna);
+# /opt/homebrew/bin (mac_host), the installer in ~/.local/bin (linux_worker);
 # neither is on the empty-PATH MCP-process PATH, so both are fallbacks.
 _AGY_FALLBACK_DIRS = ("/opt/homebrew/bin", "~/.local/bin")
 _AGY_BIN = _resolve_bin("agy", _AGY_FALLBACK_DIRS)
@@ -577,7 +577,7 @@ def _normalize_stop_reason(value: object) -> str:
 # workers carry AGENTIC_SYSTEM and this string never leaks into them).
 # The directive names no skill. Until 2026-11-08 it opened "Reply caveman ultra:", and Grok (grok-4.5,
 # tools-off, --max-turns 1) read the word as a skill to load: it announced "Reading the caveman skill"
-# and the turn was cut (stopReason max_turn_requests -> no_final_message). Measured on annapurna with
+# and the turn was cut (stopReason max_turn_requests -> no_final_message). Measured on linux_worker with
 # the router's exact argv: the old opening failed 3 of 6 and 3 of 8 runs, 7 of 8 with every built-in
 # tool removed; "Reply terse:" passed 8 of 8. The walk then fell through to Claude, so the worker role
 # had no non-Claude backend (acceptance row A7). G-guard: tests/test_smoke.py TestCavemanSystemDirective.

@@ -246,8 +246,8 @@ class Config:
     ollama_host: Optional[str] = None  # shared compute.env, not duplicated in router TOML
     model_overrides: Optional[Dict[str, str]] = None
     roles: Optional[Dict[str, List[str]]] = None
-    # Data class a delegate call gets when the caller names none. "orange"
-    # (Orange work; the Orange host's default) reaches Claude only.
+    # Data class a delegate call gets when the caller names none. "restricted"
+    # (Restricted work; the Restricted host's default) reaches Claude only.
     default_class: Optional[str] = None
     # Per-role default execution mode (spec 002): 'agentic' shells to a CLI
     # harness in the real cwd (writes files); 'chat' is the text-only path.
