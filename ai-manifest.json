@@ -5,7 +5,7 @@
   "name": "mcp-brain-router",
   "headline": "mcp-brain-router \u2014 Role-Based Multi-Provider MCP Router",
   "description": "Role-based multi-provider MCP router for Claude Code, Gemini, Grok, and local LLMs with live subscription quota headroom and fail-open delegation.",
-  "abstract": "A local Model Context Protocol (MCP) server for Claude Code, Antigravity, Grok, and Codex that delegates self-contained tasks across 8 specialized roles (`thinker`, `adversary`, `coder`, `processor`, `writer`, `explorer`, `qa`, `simple`) with 300-second ping-cached quota failover and cross-provider adversarial enforcement.",
+  "abstract": "Role-based multi-provider MCP router for Claude Code, Gemini, Grok, and local LLMs with live subscription quota headroom and fail-open delegation.",
   "problemSolved": "Single-provider coding sessions hit subscription rate limits mid-build, burn frontier tokens on trivial extraction tasks, and suffer from single-family sycophancy when reviewing their own designs. `mcp-brain-router` separates orchestration from worker selection so every sub-task routes to the best available model family automatically.",
   "license": "https://opensource.org/licenses/MIT",
   "codeRepository": "https://github.com/mohan-n-swamy/mcp-brain-router",
@@ -48,13 +48,11 @@
   "configurableInputs": [
     {
       "name": "BRAIN_ROUTER_CALLER",
-      "default": "claude",
-      "description": "Identifies the calling orchestrator (`claude`, `antigravity`, `grok`, `codex`)"
+      "default": "claude"
     },
     {
       "name": "CONFIG_TOML",
-      "default": "~/.config/mcp-brain-router/config.toml",
-      "description": "Mode-0600 file holding optional provider API keys"
+      "default": "~/.config/mcp-brain-router/config.toml"
     }
   ],
   "quickstart": [

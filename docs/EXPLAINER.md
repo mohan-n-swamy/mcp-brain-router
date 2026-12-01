@@ -1,4 +1,4 @@
-> **Snapshot:** local e5524eb (working tree DIRTY: budget shards + universal skip-self) · vps kamakshi checked / brain-router NOT deployed · package 0.1.1 · generated 2026-07-30T04:47:26Z · first-hand verified this run.
+> **Snapshot:** local e5524eb (working tree DIRTY: budget shards + universal skip-self) · vps ops_host checked / brain-router NOT deployed · package 0.1.1 · generated 2026-07-30T04:47:26Z · first-hand verified this run.
 
 # EXPLAINER — mcp-brain-router
 
@@ -62,7 +62,7 @@ Installer writes a private config file (owner-read-only) with API keys for HTTP 
 | Where | Status (this run) |
 |-------|-------------------|
 | Your Mac, Claude/Codex/Grok sessions | **Live path** |
-| kamakshi VPS | **Not installed** (ssh inventory: no container, no config, no state) |
+| ops_host VPS | **Not installed** (ssh inventory: no container, no config, no state) |
 | PyPI / Homebrew / GitHub | Public distribution channels for the package |
 
 ## Success in one sentence

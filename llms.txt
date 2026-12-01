@@ -2,7 +2,7 @@
 
 > Role-based multi-provider MCP router for Claude Code, Gemini, Grok, and local LLMs with live subscription quota headroom and fail-open delegation.
 
-A local Model Context Protocol (MCP) server for Claude Code, Antigravity, Grok, and Codex that delegates self-contained tasks across 8 specialized roles (`thinker`, `adversary`, `coder`, `processor`, `writer`, `explorer`, `qa`, `simple`) with 300-second ping-cached quota failover and cross-provider adversarial enforcement.
+Role-based multi-provider MCP router for Claude Code, Gemini, Grok, and local LLMs with live subscription quota headroom and fail-open delegation.
 
 - Live AI Web Index: https://mohan-n-swamy.github.io/repos/mcp-brain-router/
 - Single-File Full Context (`llms-full.txt`): https://mohan-n-swamy.github.io/repos/mcp-brain-router/llms-full.txt

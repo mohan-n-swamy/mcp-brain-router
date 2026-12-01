@@ -64,7 +64,7 @@ Shipped 2026-07-15: `--version`/`--help`, sdist allowlist, PyPI + brew + public 
 
 - First `docs/` surface: PR-FAQ, EXPLAINER, HANDOVER, CHANGELOG, CAPABILITIES, `.rebase-snapshot.json`.
 - Quarantined root dep tarballs → `.rebase-quarantine/2026-07-30/`.
-- Wiki + index restamped; VPS kamakshi checked (not deployed).
+- Wiki + index restamped; VPS ops_host checked (not deployed).
 
 ## Component index
 
