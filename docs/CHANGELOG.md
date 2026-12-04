@@ -2,6 +2,10 @@
 
 # CHANGELOG — mcp-brain-router
 
+## 2026-12-04: async jobs have no time limit (branch annapurna/async-jobs-no-timeout)
+
+Standing rule from Mohan, every provider: a `submit` job has no role deadline and no per-model cap (`server.UNBOUNDED_JOB`, 24 h stand-in `ASYNC_JOB_LIMIT_S` where a CLI needs a number). `delegate` through MCP or the shell keeps the role deadline. A timeout keeps `failure_kind: timeout` instead of being relabelled `transient_error`.
+
 ## 2026-11-25: roles, failover, tools, quota (PRs 23 to 27)
 
 The state now. The one definition of a role is `config.ROLES`; the README block and the tool description are generated from it.

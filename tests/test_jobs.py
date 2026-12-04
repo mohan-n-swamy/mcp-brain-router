@@ -122,3 +122,17 @@ def test_cli_status_unknown_and_done(monkeypatch, capsys):
     with pytest.raises(SystemExit) as e:
         server.main()
     assert e.value.code == 0 and '"ok"' in capsys.readouterr().out
+
+
+def test_job_runs_unbounded(monkeypatch):
+    """Standing rule (Mohan 2026-12-04): a submit job has no role deadline or per-model cap."""
+    seen = {}
+
+    async def fake(prompt, **kw):
+        seen["unbounded"] = server.UNBOUNDED_JOB.get()
+        return {"answer": "x"}
+    monkeypatch.setattr(server, "_dispatch_delegate", fake)
+    out = server._submit_job(dict(prompt="p", role="adversary"))
+    assert _wait(out["job_id"])["status"] == "done"
+    assert seen["unbounded"] is True
+    assert server.UNBOUNDED_JOB.get() is False  # never leaks into the caller's context

@@ -22,6 +22,14 @@ This document defines the module responsibilities, environment contract, and ope
 1. Run `mcp-brain-router-install` to register the MCP server in Claude Code, Grok, and Codex.
 2. Call `delegate(role='adversary', ...)` before shipping non-trivial architectural changes.
 
+### Time limits (2026-12-04)
+
+| Entry | Role deadline | Per-model cap |
+|---|---|---|
+| `delegate` via MCP | min(role deadline, 540 s) | 360 s CLI default |
+| `delegate` via shell | role deadline (15 or 30 min) | half the deadline when it is 30 min, else 360 s |
+| `submit` job | none (24 h stand-in) | none (24 h stand-in) |
+
 ## 4. Operations Runbook
 
 ### 1. Inspect live role cascades

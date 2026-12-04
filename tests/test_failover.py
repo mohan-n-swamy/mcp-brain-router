@@ -233,3 +233,34 @@ def test_cli_snippet_keeps_tail():
     text = backends._cli_snippet(banner + "real error: connect ECONNREFUSED at the end")
     assert "real error: connect ECONNREFUSED at the end" in text
     assert len(text) <= 240
+
+
+@pytest.mark.asyncio
+async def test_unbounded_job_gives_every_model_the_whole_job_limit(role_config):
+    """Async jobs (UNBOUNDED_JOB): per-call timeout is the job limit, not 360 s / role/2."""
+    seen = []
+
+    async def capture(*a, **kw):
+        seen.append(backends._timeout(backends.CODEX_TIMEOUT_SECONDS))
+        return _ok()
+
+    tok = server.UNBOUNDED_JOB.set(True)
+    try:
+        response, _ = await _run(role_config, capture, role="worker")
+    finally:
+        server.UNBOUNDED_JOB.reset(tok)
+    assert response["answer"] == "built"
+    assert seen and seen[0] > 20 * 60 * 60  # ~24 h, far past the 15-min role deadline
+
+
+@pytest.mark.asyncio
+async def test_bounded_walk_keeps_role_deadline(role_config):
+    seen = []
+
+    async def capture(*a, **kw):
+        seen.append(backends._timeout(backends.CODEX_TIMEOUT_SECONDS))
+        return _ok()
+
+    response, _ = await _run(role_config, capture, role="worker")
+    assert response["answer"] == "built"
+    assert seen and seen[0] <= 15 * 60

@@ -294,7 +294,7 @@ async def test_anthropic_cli_transient_advances_cascade_not_quota(role_config, t
             assignment, "think", role_config, mode="agentic", cwd=str(tmp_path)
         )
     assert result.exhausted is True  # advances, does not abort
-    assert result.failure_kind == "transient_error"
+    assert result.failure_kind == "timeout"  # a timeout keeps its own label (2026-12-04)
     assert result.failure_kind != "quota_exhausted"
     assert result.tried == ["anthropic-cli"]
 
