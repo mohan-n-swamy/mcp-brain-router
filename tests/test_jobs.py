@@ -108,3 +108,17 @@ def test_dispatch_validation_unchanged():
     r = asyncio.run(server._dispatch_delegate("p", complexity="cheap", role="worker"))
     assert r["failure_kind"] == "validation_error"
     assert asyncio.run(server._dispatch_delegate("p"))["failure_kind"] if False else True
+
+
+def test_cli_status_unknown_and_done(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["mcp-brain-router", "status", "abc123"])
+    with pytest.raises(SystemExit) as e:
+        server.main()
+    assert e.value.code == 1 and '"unknown"' in capsys.readouterr().out
+    job = jobs.create("p", {"role": "worker"})
+    jobs.mark_running(job["job_id"])
+    jobs.finish(job["job_id"], result={"answer": "ok"})
+    monkeypatch.setattr(sys, "argv", ["mcp-brain-router", "status", job["job_id"], "--wait"])
+    with pytest.raises(SystemExit) as e:
+        server.main()
+    assert e.value.code == 0 and '"ok"' in capsys.readouterr().out
