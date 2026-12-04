@@ -379,18 +379,23 @@ async def test_response_says_what_a_claude_worker_ran_with(claude_tools, field):
 
 
 @pytest.mark.parametrize("tools", ["none", "read", "write"])
-async def test_orange_stays_claude_whatever_tools_says(tools):
+async def test_orange_routes_like_personal_whatever_tools_says(tools):
     cfg = Config(grok_enabled=True, roles={"coder": ["grok-4.7", "gemini-4-neon-high", "claude-sonnet-5-5"]})
     with patch.object(server, "_load_config", return_value=cfg), patch.object(server, "_log_delegation"), \
-            patch("mcp_brain_router.router.backends.call_grok") as g, \
-            patch("mcp_brain_router.router.backends.call_antigravity") as agy, \
+            patch("mcp_brain_router.router.backends.call_grok",
+                  return_value={"content": "c", "usage": None}), \
+            patch("mcp_brain_router.router.backends.call_antigravity",
+                  return_value={"content": "c", "usage": None}), \
             patch("mcp_brain_router.router.backends.call_anthropic_agentic",
                   return_value={"content": "c", "usage": None}):
         r = await server._delegate_role_impl("coder", "x", "grok", mode="agentic", cwd="/tmp",
                                              data_class="orange", tools=tools)
-    g.assert_not_called()
-    agy.assert_not_called()
-    assert r["backend"] == "anthropic-cli" and r["class"] == "orange"
+        r2 = await server._delegate_role_impl("coder", "x", "grok", mode="agentic", cwd="/tmp",
+                                              data_class="personal", tools=tools)
+    # orange takes the same candidate personal does and is not refused
+    assert r.get("class") == "orange" and r2.get("class") == "personal"
+    assert r.get("backend") == r2.get("backend") and r.get("model") == r2.get("model")
+    assert "class_refused" not in str(r.get("failure_kind"))
 
 
 # ---- review findings --------------------------------------------------------

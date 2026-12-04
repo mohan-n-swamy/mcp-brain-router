@@ -1,7 +1,7 @@
 """Delegation policy (lean-rig PLAN §6, invariant I22); scripts/policy-check.sh runs it.
 
-Proves: the D5 role orders, the data class (orange reaches Claude only and
-refuses), the preamble, one deadline per call, the walk past three failed
+Proves: the D5 role orders, the data class (orange routes exactly like
+personal), the preamble, one deadline per call, the walk past three failed
 backends, gpt-oss's cold skip and lock, Grok's final message from a narrated
 answer, Codex's closed stdin and the review sandbox's denials.
 
@@ -25,7 +25,7 @@ import pytest
 
 from mcp_brain_router import backends, policy, router, server
 from mcp_brain_router.backends import BackendError
-from mcp_brain_router.config import DEFAULT_ROLES, Config
+from mcp_brain_router.config import DEFAULT_ROLES, ROLE_ALIASES, ROLES, Config
 
 ROOT = Path(__file__).resolve().parents[1]
 SANDBOX = ROOT / "scripts" / "sandbox.sh"
@@ -156,59 +156,60 @@ def test_resolve_class():
         policy.resolve_class("work", None)
 
 
-def _forbid(*names):
-    """Patch these backend entry points to fail the test if the walk reaches them."""
-    def boom(*a, **k):
-        raise AssertionError("a non-Claude backend was called for class orange")
-    return [patch.object(backends, n, AsyncMock(side_effect=boom) if n == "call_deepseek"
-                         else MagicMock(side_effect=boom)) for n in names]
+async def _record_walk(role, data_class, *, cfg=None, orchestrator="claude"):
+    """Walk `role` with every backend failing, so the walk visits every candidate; return
+    (the (model, backend) order tried, the result). route_assignment is the one seam."""
+    seen = []
+
+    async def down(assignment, prompt, config, **kw):
+        seen.append((assignment.model, assignment.backend))
+        raise BackendError("down", backend=assignment.backend or "anthropic-cli",
+                           failure_kind="process_error", elapsed_ms=200_000)
+
+    with patch.object(server, "route_assignment", side_effect=down), \
+            patch.object(server.quota, "read", return_value={}), \
+            patch.object(server.ping, "fresh", return_value=None), \
+            patch.object(server.ping, "record"), \
+            patch.object(server, "_log_delegation"), \
+            patch.object(server, "_load_config", return_value=cfg or _cfg()):
+        out = await server._delegate_role_impl(role, "the task", orchestrator, cwd="/tmp",
+                                               data_class=data_class)
+    return seen, out
 
 
-async def test_orange_reaches_claude_only():
-    patches = _forbid("call_kimi", "call_grok", "call_deepseek", "call_codex", "call_fm")
-    for p in patches:
-        p.start()
-    try:
-        with patch.object(backends, "call_anthropic_agentic",
-                          return_value={"content": "ok", "usage": None}):
-            out = await _walk(_cfg(), "worker", data_class="orange")
-    finally:
-        for p in patches:
-            p.stop()
-    assert (out["backend"], out["model"], out["class"]) == ("anthropic-cli", "claude-sonnet-5-5", "orange")
-    assert out["tried"] == ["anthropic-cli"]
+@pytest.mark.parametrize("orchestrator", ["claude", "grok"])
+@pytest.mark.parametrize("role", sorted(set(ROLES) | set(ROLE_ALIASES)))
+async def test_orange_and_personal_give_identical_candidate_lists(role, orchestrator):
+    seen_o, out_o = await _record_walk(role, "orange", orchestrator=orchestrator)
+    seen_p, out_p = await _record_walk(role, "personal", orchestrator=orchestrator)
+    assert seen_o == seen_p
+    assert out_o.get("failure_kind") != "class_refused" and out_p.get("failure_kind") != "class_refused"
+    assert out_o["class"] == "orange" and out_p["class"] == "personal"
+    for key in ("tried", "failure_kind", "exhausted", "error"):
+        assert out_o.get(key) == out_p.get(key), key
 
 
-async def test_orange_refuses_rather_than_falls_through():
-    patches = _forbid("call_kimi", "call_grok", "call_deepseek", "call_codex")
-    for p in patches:
-        p.start()
-    try:
-        failing = BackendError("claude down", backend="anthropic-cli",
-                               failure_kind="process_error", elapsed_ms=200_000)
-        with patch.object(backends, "call_anthropic_agentic", side_effect=failing):
-            out = await _walk(_cfg(), "worker", data_class="orange")
-    finally:
-        for p in patches:
-            p.stop()
-    assert out["failure_kind"] == "class_refused"
-    assert out["backend"] == "none" and out["tried"] == ["anthropic-cli"]
+async def test_orange_falls_through_past_claude_to_other_providers():
+    # the old rule refused here; orange now walks on exactly like personal
+    seen, out = await _record_walk("worker", "orange")
+    assert {b for _, b in seen} - {"anthropic-cli", None}, seen
+    assert out["failure_kind"] != "class_refused"
 
 
-async def test_orange_adversary_from_claude_refuses():
-    with patch.object(server, "route_assignment", AsyncMock()) as run:
-        out = await _walk(_cfg(), "adversary", data_class="orange")
-    assert out["failure_kind"] == "class_refused"
-    run.assert_not_awaited()
+async def test_orange_reaches_non_claude_first_candidate():
+    with patch.object(backends, "call_antigravity", return_value={"content": "ok", "usage": None}) as agy:
+        out = await _walk(_cfg(), "worker", data_class="orange")
+    agy.assert_called_once()
+    assert out["backend"] == "antigravity" and out["class"] == "orange"
 
 
-async def test_host_default_orange_and_unknown_class():
-    with patch.object(server, "route_assignment", AsyncMock()) as run:
-        out = await _walk(_cfg(default_class="orange"), "adversary")
-        bad = await _walk(_cfg(), "worker", data_class="work")
-    assert out["failure_kind"] == "class_refused"
+async def test_host_default_orange_routes_like_personal_and_unknown_class_errors():
+    seen_o, out_o = await _record_walk("adversary", None, cfg=_cfg(default_class="orange"))
+    seen_p, _ = await _record_walk("adversary", None)
+    bad = await _walk(_cfg(), "worker", data_class="work")
+    assert seen_o == seen_p and out_o["class"] == "orange"
+    assert out_o["failure_kind"] != "class_refused"
     assert bad["failure_kind"] == "validation_error"
-    run.assert_not_awaited()
 
 
 async def test_mcp_tool_takes_class():
@@ -609,12 +610,18 @@ def test_sandbox_refusals(tree):
     personal, orange = home("personal"), home("orange", 'default_class = "orange"\n')
     wt = str(tree / "wt")
     assert _sandbox("--class", "personal", wt, "--", "/bin/true", env=personal).returncode == 0
-    assert _sandbox("--class", "orange", wt, "--", "/bin/true", env=personal).returncode == 3
-    assert _sandbox(wt, "--", "/bin/true", env=orange).returncode == 3
-    # The Orange host refuses even a caller that names personal, in either quoting.
-    assert _sandbox("--class", "personal", wt, "--", "/bin/true", env=orange).returncode == 3
+    # orange is no longer refused, by flag or by the host's default_class (no model launched:
+    # BRAIN_ROUTER_BWRAP is /bin/true).
+    assert _sandbox("--class", "orange", wt, "--", "/bin/true", env=personal).returncode == 0
+    assert _sandbox("--class", "ORANGE", wt, "--", "/bin/true", env=personal).returncode == 0
+    assert _sandbox(wt, "--", "/bin/true", env=orange).returncode == 0
+    assert _sandbox("--class", "personal", wt, "--", "/bin/true", env=orange).returncode == 0
     single = home("single", "default_class = 'orange'\n")
-    assert _sandbox("--class", "personal", wt, "--", "/bin/true", env=single).returncode == 3
+    assert _sandbox("--class", "orange", wt, "--", "/bin/true", env=single).returncode == 0
+    # An unknown class (flag or host config) is still an error, not a silent default.
+    assert _sandbox("--class", "purple", wt, "--", "/bin/true", env=personal).returncode == 64
+    typo = home("typo", 'default_class = "purple"\n')
+    assert _sandbox(wt, "--", "/bin/true", env=typo).returncode == 3
     broken = home("broken", 'default_class = "orange\n')
     assert _sandbox("--class", "personal", wt, "--", "/bin/true", env=broken).returncode == 3
     assert _sandbox("--class", "personal", personal["HOME"], "--", "/bin/true",

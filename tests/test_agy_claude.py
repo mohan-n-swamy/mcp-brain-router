@@ -1,5 +1,5 @@
 """Claude served through Antigravity (`agy-claude-*`, Mohan 2026-11-26): it bills the
-Google AI Ultra quota, never reviews a Claude caller (A28) and never takes class orange."""
+Google AI Ultra quota, never reviews a Claude caller (A28) and is open to class orange like any other route."""
 from __future__ import annotations
 
 import json
@@ -57,10 +57,11 @@ def test_adversary_may_use_agy_claude_for_grok_caller():
     assert a.model == "agy-claude-opus-5-5-high"
 
 
-def test_class_orange_never_reaches_agy_claude():
+def test_class_orange_is_not_filtered_away_from_agy_claude():
+    # resolve_role has no class filter: orange walks the same candidates as personal
     cfg = Config(roles={"coder": ["agy-claude-sonnet-5-5-high", "claude-sonnet-5-5"]})
-    a = resolve_role(Role("coder"), "claude", cfg, mode="agentic", claude_only=True)
-    assert a.provider is Provider.ANTHROPIC and a.model == "claude-sonnet-5-5"
+    a = resolve_role(Role("coder"), "claude", cfg, mode="agentic")
+    assert a.model == "agy-claude-sonnet-5-5-high" and a.backend == "antigravity"
 
 
 def test_coder_leads_with_agy_claude():

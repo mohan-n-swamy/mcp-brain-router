@@ -32,7 +32,7 @@ except ImportError:
 from . import backends, jev, ping, quota
 from .backends import BackendError  # base of the whole error family (router's subclass it)
 from .config import ROLE_ALIASES, ROLES, TOOLS_MODES, Config, ConfigError, below_floor, render_roles, slot_level
-from .policy import ORANGE, deadline_seconds, resolve_class, with_preamble
+from .policy import deadline_seconds, resolve_class, with_preamble
 from .router import (
     BackendUnavailableError,
     Complexity,
@@ -111,7 +111,7 @@ CALL_BUDGET_S: contextvars.ContextVar[float | None] = contextvars.ContextVar(
 RETRYABLE_KINDS = frozenset({"process_error", "network_error"})
 
 # GLM left the rig (D5), so `cheap` and `code` walk the `simple` and `worker`
-# roles. Class orange walks `adversary` for the adversarial tier too (Claude only).
+# roles. The adversarial tier walks `adversary`.
 _TIER_ROLES = {Complexity.CHEAP: "simple", Complexity.CODE: "worker",
                Complexity.ADVERSARIAL: "adversary"}
 
@@ -327,10 +327,10 @@ async def _delegate_impl(
         call_class = resolve_class(data_class, getattr(config, "default_class", None))
         # Every tier walks a role (cheap=simple, code=worker, adversarial=adversary;
         # D16 took Codex out of every role). Only an adversarial call that names
-        # a model skips the walk and goes to that model's own backend, unless
-        # the class is orange, which reaches Claude only. A role walk needs the
-        # caller as orchestrator, so an unregistered caller cannot take it.
-        if complexity_enum is not Complexity.ADVERSARIAL or not model or call_class == ORANGE:
+        # a model skips the walk and goes to that model's own backend (every
+        # class alike). A role walk needs the caller as orchestrator, so an
+        # unregistered caller cannot take it.
+        if complexity_enum is not Complexity.ADVERSARIAL or not model:
             if caller not in _KNOWN_CALLERS:
                 raise ValueError(
                     f"complexity={complexity_enum.value} walks a role and needs a "
@@ -461,10 +461,8 @@ async def _delegate_impl(
         return complete(response)
 
 
-def _quota_ordered(config: Config, role: str, claude_only: bool = False) -> tuple[str | None, Config]:
+def _quota_ordered(config: Config, role: str) -> tuple[str | None, Config]:
     """(note, config) with `role`'s candidates in quota order; unchanged when quota says nothing."""
-    if claude_only:
-        return None, config
     name = ROLE_ALIASES.get(role, role)
     try:
         ids = list((config.roles or {}).get(role) or (config.roles or {}).get(name) or [])
@@ -498,8 +496,8 @@ async def _delegate_role_impl(
     network, configuration, validation) also advances, with one same-provider
     retry only for a fast failure (see _retryable), and so does an empty answer.
     One deadline bounds the whole walk (policy.deadline_seconds). Class orange
-    reaches Claude only: the walk refuses rather than falls through to another
-    provider. Every backend gets the policy preamble before the caller's prompt.
+    and class personal walk the same candidates in the same order; the class is
+    echoed in the result and nothing else changes. Every backend gets the policy preamble before the caller's prompt.
     The terminal result reports the LAST real failure kind; quota_exhausted is
     claimed only when every candidate failed on quota.
 
@@ -544,12 +542,11 @@ async def _delegate_role_impl(
         if config is None:
             raise ConfigError("mcp-brain-router not configured")
         call_class = resolve_class(data_class, getattr(config, "default_class", None))
-        claude_only = call_class == ORANGE
 
         # Quota order (legacy walk only; the deck path keeps its own gate). Read once per call;
         # the walk below, has_next and every resolve_role see the reordered table.
-        if not claude_only and getattr(config, "routing_mode", "legacy") != "deck":
-            quota_note, config = _quota_ordered(config, role_enum.value, claude_only=claude_only)
+        if getattr(config, "routing_mode", "legacy") != "deck":
+            quota_note, config = _quota_ordered(config, role_enum.value)
 
         # Public role delegation is agentic-only. Chat/text mode caused workers
         # to return prose while the orchestrator redid every file/tool action.
@@ -605,7 +602,7 @@ async def _delegate_role_impl(
         def has_next(model: str) -> bool:
             try:
                 resolve_role(role_enum, orchestrator, config, mode=resolved_mode,
-                             skip_models=failed | {model}, claude_only=claude_only)
+                             skip_models=failed | {model})
                 return True
             except ValueError:
                 return False
@@ -654,28 +651,8 @@ async def _delegate_role_impl(
                     config,
                     mode=resolved_mode,
                     skip_models=failed,
-                    claude_only=claude_only,
                 )
             except ValueError:
-                if claude_only:
-                    # Class orange: no Claude candidate left. Refuse; never
-                    # fall through to another provider.
-                    return complete(
-                        {
-                            "error": "class orange reaches Claude only; no Claude "
-                                     f"candidate left for role {role_enum.value}",
-                            "backend": "none",
-                            "role": role_enum.value,
-                            "class": call_class,
-                            "tried": tried,
-                            "retried": retried,
-                            "failures": failures,
-                            "exhausted": False,
-                            "failure_kind": "class_refused",
-                            "failure_reason": last_failure_reason
-                            or "no Claude candidate in this role for this caller",
-                        }
-                    )
                 if failed:
                     all_quota = bool(kinds) and all(
                         k == "quota_exhausted" for k in kinds
@@ -1066,8 +1043,8 @@ Args:
         none; read lets them read files in cwd; write lets them edit files and run
         commands in cwd, on the same terms as the Claude worker (no containment).
         Needs cwd. The answer's 'tools' field says what the backend ran with.
-    class: Data class, 'personal' or 'orange'. Default: the host's. 'orange' reaches
-        Claude only and refuses rather than falls through.
+    class: Data class, 'personal' or 'orange'. Default: the host's. Both route
+        identically (same roles, order and fallthrough); the class is echoed back.
 
 Returns a dict: answer, backend, model, role, tokens_in/out, elapsed_ms, source
 ('external-untrusted'). When every model failed: exhausted=true, failure_kind,

@@ -13,9 +13,10 @@
 # Usage: sandbox.sh [--review] [--class personal|orange] [--login DIR]...
 #                   [--ro PATH]... [--env NAME]... WORKTREE -- CMD [ARG]...
 #   --review      mount WORKTREE read-only (every review courier uses this)
-#   --class C     data class, default personal. orange is refused: no review
-#                 or tool worker runs on Orange work. The host's default_class
-#                 (router config; orange on the Orange host) refuses too.
+#   --class C     data class, default personal. orange and personal are both
+#                 accepted and sandboxed identically (Mohan, 2026-12-04); an
+#                 unknown class is refused. The host's default_class (router
+#                 config) must be personal or orange.
 #   --login DIR   that CLI's login dir under $HOME, read-write (token refresh)
 #   --ro PATH     an extra read-only path: the CLI's install dir, a prompt file
 #   --env NAME    pass one more variable through; secrets are never default
@@ -57,8 +58,9 @@ done
 wt_arg=$1; shift 2
 
 # Class: the host's default_class (router config, parsed as TOML; only that
-# key is printed) is checked whatever --class says, so the Orange host refuses
-# every run. A config that exists but does not parse refuses too.
+# key is printed) is validated whatever --class says. orange and personal are
+# both fine and change nothing here. A config that exists but does not parse,
+# or names another class, refuses.
 host_class() {
   /usr/bin/python3 -I - "$1" <<'PY'
 import sys, tomllib
@@ -73,13 +75,11 @@ if [[ -e $cfg ]]; then
   host=$(host_class "$cfg" 2>/dev/null) || die 3 "cannot read default_class from $cfg"
 fi
 case $host in
-  personal) ;;
-  orange) die 3 "host class orange: no review or tool worker runs on the Orange host" ;;
+  personal|orange) ;;
   *) die 3 "host default_class is not personal or orange" ;;
 esac
 case ${class,,} in
-  ''|personal) ;;
-  orange) die 3 "class orange: no review or tool worker runs on Orange work" ;;
+  ''|personal|orange) ;;
   *) die 64 "unknown class '$class' (personal or orange)" ;;
 esac
 

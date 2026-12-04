@@ -42,7 +42,7 @@ async def test_adversarial_tier_with_explicit_model_reaches_codex():
 
 
 @pytest.mark.asyncio
-async def test_orange_adversarial_tier_walks_the_adversary_role():
+async def test_orange_adversarial_tier_walks_the_adversary_role_when_no_model_named():
     role_call = AsyncMock(return_value={"error": "refused", "backend": "none"})
     with (
         patch.object(server, "_load_config", return_value=Config(codex_enabled=True)),
@@ -55,6 +55,22 @@ async def test_orange_adversarial_tier_walks_the_adversary_role():
     route_call.assert_not_awaited()
     role_call.assert_awaited_once_with("adversary", "p", "claude", mode="agentic", cwd="/tmp",
                                        data_class="orange", tools="none")
+
+
+@pytest.mark.asyncio
+async def test_orange_adversarial_with_model_goes_direct_like_personal():
+    # no orange exception: a named model skips the walk for every class
+    with (
+        patch.object(server, "_load_config", return_value=Config(codex_enabled=True)),
+        patch.object(server, "_read_caller", return_value="claude"),
+        patch.object(server, "route", new_callable=AsyncMock) as route_call,
+        patch.object(server, "_delegate_role_impl", new_callable=AsyncMock) as role_call,
+        patch.object(server, "_log_delegation"),
+    ):
+        await server._delegate_impl("adversarial", "p", model="gpt-6.1-sol", cwd="/tmp",
+                                    data_class="orange")
+    route_call.assert_awaited_once()
+    role_call.assert_not_awaited()
 
 
 @pytest.mark.asyncio

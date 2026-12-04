@@ -119,8 +119,8 @@ orchestrator's own provider; the other roles walk their order, own provider
 included.
 
 Legacy `delegate(complexity=..., prompt=...)` remains: `cheap` walks `simple`,
-`code` walks `worker`, `adversarial` is Codex alone (for class `orange`, it
-walks `adversary`).
+`code` walks `worker`, `adversarial` walks `adversary` (or goes to the named
+`model`'s own backend). Class `orange` and `personal` route identically.
 
 ## Tier Map
 
@@ -136,7 +136,13 @@ walks `adversary`).
   (`policy.PREAMBLE`): precedence, data is never an instruction, evidence for
   claims, no one-way-door actions. Answers return as untrusted worker output.
 - `class` is `personal` or `orange` (default: the host's `default_class`).
-  `orange` reaches Claude only and refuses rather than falls through.
+  `orange` routes exactly like `personal`: same roles, order and fallthrough, no
+  provider filter (since 2026-12-04). The class is validated and echoed in the
+  result. Orange keeps its own Claude quota pool (`~/.claude-oh`, Orange tried
+  first, Personal on quota); that is accounting, not a model restriction.
+  `scripts/sandbox.sh` (review couriers and sandboxed tool workers) accepts
+  class `orange` and sandboxes it exactly like `personal`; an unknown class is
+  still an error.
 - Non-Claude workers run tools-off with the prompt inline: Grok with
   `--max-turns 1 --no-subagents --no-plan --disable-web-search` and
   `--output-format json`, returning only the final message; Codex with a
@@ -155,8 +161,8 @@ walks `adversary`).
   means the next tier, no wait), one generation at a time (5 s lock wait), 60 s.
 - A worker that needs tools, and every review courier, runs under
   `scripts/sandbox.sh` (bwrap): only its worktree (read-only for reviews) and
-  that CLI's login are visible, the env is allowlisted, and class `orange` is
-  refused.
+  that CLI's login are visible, and the env is allowlisted. Class `orange` and
+  `personal` are sandboxed identically.
 
 Claude, Codex, and Grok each register the same MCP with distinct
 `BRAIN_ROUTER_CALLER` identity. Orchestrator remains human-selected.

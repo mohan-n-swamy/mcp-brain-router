@@ -40,7 +40,7 @@ placed by hand (PR #30). Nothing in the router knows they are the same model, so
 4. **A28 by family vendor.** Skip-self compares the family's maker (Claude, Gemini,
    Grok, GPT-OSS), not the billing provider. Fixes PR #30 finding 1 when the caller's
    model is known.
-5. **Orange unchanged.** `claude_only` keeps only routes with provider `anthropic`.
+5. ~~Orange unchanged.~~ **Superseded 2026-12-04:** the `claude_only` filter is removed; class orange routes exactly like personal.
 
 ## What changes for a caller
 
@@ -91,5 +91,5 @@ Deferred (follow-ups, not in #32):
   (`agy models`, ollama tags).
 - Same-family routes order by COST_ORDER, and quota hot moves only that provider.
 - A Claude caller's adversary never resolves to any Claude-family route.
-- Class orange resolves only to `anthropic` routes.
+- ~~Class orange resolves only to `anthropic` routes.~~ Superseded 2026-12-04: orange routes like personal.
 - Level floor: no `max`/`xhigh` slot resolves to a route capped at `high`.

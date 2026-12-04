@@ -47,9 +47,11 @@ def deadline_seconds(role: str) -> int:
     return r.deadline_s if r else DEFAULT_DEADLINE_SECONDS
 
 
-# Data classes. `orange` (Orange work; the Orange host's default) reaches Claude
-# only and refuses rather than falls through. An unknown class is an error, not
-# a silent default: a typo must never route Orange data to another provider.
+# Data classes. `orange` (Orange work; the Orange host's default) and `personal`
+# route identically: no provider filter, same role order, same fallthrough
+# (Mohan, 2026-12-04). The class is still validated and echoed in results; an
+# unknown class is an error, not a silent default. Orange keeps its own Claude
+# quota pool (~/.claude-oh) -- that is accounting, not a routing restriction.
 ORANGE = "orange"
 CLASSES = (ORANGE, "personal")
 

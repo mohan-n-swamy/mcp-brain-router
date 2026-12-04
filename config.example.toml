@@ -12,7 +12,7 @@
 deepseek_key = "sk-xxxxxxxxxxxxx"
 
 # Data class a delegate call gets when the caller names none. "orange" (the
-# Orange host's default) reaches Claude only and refuses rather than falls through.
+# Orange host's default) routes exactly like "personal".
 # default_class = "personal"
 
 # Codex CLI availability (role cascades + complexity=adversarial)
