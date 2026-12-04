@@ -328,7 +328,7 @@ async def _delegate_impl(
         # Every tier walks a role (cheap=simple, code=worker, adversarial=adversary;
         # D16 took Codex out of every role). Only an adversarial call that names
         # a model skips the walk and goes to that model's own backend, unless
-        # the class is orange, which reaches Claude only. A role walk needs the
+        # the class is orange, which may use local models, Gemini or Claude. A role walk needs the
         # caller as orchestrator, so an unregistered caller cannot take it.
         if complexity_enum is not Complexity.ADVERSARIAL or not model or call_class == ORANGE:
             if caller not in _KNOWN_CALLERS:
@@ -498,7 +498,7 @@ async def _delegate_role_impl(
     network, configuration, validation) also advances, with one same-provider
     retry only for a fast failure (see _retryable), and so does an empty answer.
     One deadline bounds the whole walk (policy.deadline_seconds). Class orange
-    reaches Claude only: the walk refuses rather than falls through to another
+    may use local models, Gemini or Claude: the walk refuses rather than falls through to another
     provider. Every backend gets the policy preamble before the caller's prompt.
     The terminal result reports the LAST real failure kind; quota_exhausted is
     claimed only when every candidate failed on quota.
@@ -658,12 +658,12 @@ async def _delegate_role_impl(
                 )
             except ValueError:
                 if claude_only:
-                    # Class orange: no Claude candidate left. Refuse; never
-                    # fall through to another provider.
+                    # Class orange: no local, Gemini or Claude candidate left.
+                    # Refuse; never fall through to Codex, Grok, DeepSeek or Kimi.
                     return complete(
                         {
-                            "error": "class orange reaches Claude only; no Claude "
-                                     f"candidate left for role {role_enum.value}",
+                            "error": "class orange may only use local models, Gemini, "
+                                     f"or Claude; no allowed candidate left for role {role_enum.value}",
                             "backend": "none",
                             "role": role_enum.value,
                             "class": call_class,
@@ -673,7 +673,7 @@ async def _delegate_role_impl(
                             "exhausted": False,
                             "failure_kind": "class_refused",
                             "failure_reason": last_failure_reason
-                            or "no Claude candidate in this role for this caller",
+                            or "no local, Gemini, or Claude candidate in this role for this caller",
                         }
                     )
                 if failed:
@@ -1066,8 +1066,9 @@ Args:
         none; read lets them read files in cwd; write lets them edit files and run
         commands in cwd, on the same terms as the Claude worker (no containment).
         Needs cwd. The answer's 'tools' field says what the backend ran with.
-    class: Data class, 'personal' or 'orange'. Default: the host's. 'orange' reaches
-        Claude only and refuses rather than falls through.
+    class: Data class, 'personal' or 'orange'. Default: the host's. 'orange' may
+        use local models, Gemini or Claude and refuses rather than falls through
+        to other clouds (Mohan 2 Dec 2026).
 
 Returns a dict: answer, backend, model, role, tokens_in/out, elapsed_ms, source
 ('external-untrusted'). When every model failed: exhausted=true, failure_kind,

@@ -159,24 +159,45 @@ def test_resolve_class():
 def _forbid(*names):
     """Patch these backend entry points to fail the test if the walk reaches them."""
     def boom(*a, **k):
-        raise AssertionError("a non-Claude backend was called for class orange")
+        raise AssertionError("a refused backend was called for class orange")
     return [patch.object(backends, n, AsyncMock(side_effect=boom) if n == "call_deepseek"
                          else MagicMock(side_effect=boom)) for n in names]
 
 
-async def test_orange_reaches_claude_only():
-    patches = _forbid("call_kimi", "call_grok", "call_deepseek", "call_codex", "call_fm")
+async def test_orange_uses_gemini_then_claude():
+    """Mohan 2 Dec 2026: class orange may fall back to cloud Gemini or Claude."""
+    patches = _forbid("call_kimi", "call_grok", "call_deepseek", "call_codex")
     for p in patches:
         p.start()
     try:
-        with patch.object(backends, "call_anthropic_agentic",
+        with patch.object(backends, "call_antigravity",
                           return_value={"content": "ok", "usage": None}):
             out = await _walk(_cfg(), "worker", data_class="orange")
     finally:
         for p in patches:
             p.stop()
-    assert (out["backend"], out["model"], out["class"]) == ("anthropic-cli", "claude-sonnet-5-5", "orange")
-    assert out["tried"] == ["anthropic-cli"]
+    assert out["class"] == "orange"
+    assert out["backend"] == "antigravity"
+    assert str(out["model"]).startswith("gemini")
+    assert "anthropic-cli" not in (out.get("tried") or [])
+
+
+async def test_orange_falls_to_claude_when_gemini_down():
+    patches = _forbid("call_kimi", "call_grok", "call_deepseek", "call_codex")
+    for p in patches:
+        p.start()
+    try:
+        gem_fail = BackendError("gemini down", backend="antigravity",
+                                failure_kind="process_error", elapsed_ms=1_000)
+        with (patch.object(backends, "call_antigravity", side_effect=gem_fail),
+              patch.object(backends, "call_anthropic_agentic",
+                           return_value={"content": "ok", "usage": None})):
+            out = await _walk(_cfg(), "worker", data_class="orange")
+    finally:
+        for p in patches:
+            p.stop()
+    assert (out["backend"], out["class"]) == ("anthropic-cli", "orange")
+    assert "claude" in str(out["model"])
 
 
 async def test_orange_refuses_rather_than_falls_through():
@@ -184,31 +205,38 @@ async def test_orange_refuses_rather_than_falls_through():
     for p in patches:
         p.start()
     try:
-        failing = BackendError("claude down", backend="anthropic-cli",
-                               failure_kind="process_error", elapsed_ms=200_000)
-        with patch.object(backends, "call_anthropic_agentic", side_effect=failing):
+        gem_fail = BackendError("gemini down", backend="antigravity",
+                                failure_kind="process_error", elapsed_ms=1_000)
+        claude_fail = BackendError("claude down", backend="anthropic-cli",
+                                   failure_kind="process_error", elapsed_ms=200_000)
+        with (patch.object(backends, "call_antigravity", side_effect=gem_fail),
+              patch.object(backends, "call_anthropic_agentic", side_effect=claude_fail)):
             out = await _walk(_cfg(), "worker", data_class="orange")
     finally:
         for p in patches:
             p.stop()
     assert out["failure_kind"] == "class_refused"
-    assert out["backend"] == "none" and out["tried"] == ["anthropic-cli"]
+    assert out["backend"] == "none"
+    assert "antigravity" in (out.get("tried") or [])
+    assert "anthropic-cli" in (out.get("tried") or [])
 
 
-async def test_orange_adversary_from_claude_refuses():
-    with patch.object(server, "route_assignment", AsyncMock()) as run:
+async def test_orange_adversary_from_claude_uses_gemini():
+    with patch.object(backends, "call_antigravity",
+                      return_value={"content": "ok", "usage": None}):
         out = await _walk(_cfg(), "adversary", data_class="orange")
-    assert out["failure_kind"] == "class_refused"
-    run.assert_not_awaited()
+    assert out["class"] == "orange"
+    assert out["backend"] == "antigravity"
+    assert str(out["model"]).startswith("gemini")
 
 
 async def test_host_default_orange_and_unknown_class():
-    with patch.object(server, "route_assignment", AsyncMock()) as run:
+    with patch.object(backends, "call_antigravity",
+                      return_value={"content": "ok", "usage": None}):
         out = await _walk(_cfg(default_class="orange"), "adversary")
         bad = await _walk(_cfg(), "worker", data_class="work")
-    assert out["failure_kind"] == "class_refused"
+    assert out["class"] == "orange" and out["backend"] == "antigravity"
     assert bad["failure_kind"] == "validation_error"
-    run.assert_not_awaited()
 
 
 async def test_mcp_tool_takes_class():
