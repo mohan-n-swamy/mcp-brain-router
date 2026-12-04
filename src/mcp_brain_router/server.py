@@ -1076,6 +1076,73 @@ failure_kind, failure_reason, exhausted=false. Candidates of the caller's own pr
 are skipped for the adversary role only."""
 
 
+async def _dispatch_delegate(prompt, complexity=None, role=None, orchestrator=None, model=None,
+                             mode=None, cwd=None, effort=None, class_=None, tools=None):
+    """The delegate tool body, shared by delegate and the async submit path (routing untouched)."""
+    if role is not None and complexity is not None:
+        return {
+            "error": "Provide role or complexity, not both",
+            "backend": "router",
+            "failure_kind": "validation_error",
+            "exhausted": False,
+        }
+    if role is not None:
+        return await _delegate_role_impl(role, prompt, orchestrator or "", mode, cwd,
+                                         effort=effort, data_class=class_, tools=tools)
+    if complexity is None:
+        return _missing_role()
+    return await _delegate_impl(complexity, prompt, model, mode, cwd,
+                                data_class=class_, tools=tools)
+
+
+def _run_job_blocking(job_id: str, params: dict[str, Any]) -> None:
+    """Run one job to completion in the current thread/process and persist the outcome."""
+    import asyncio
+
+    from . import jobs
+    try:
+        jobs.mark_running(job_id)
+        # No MCP client is waiting on a submit: the role's own deadline applies, not the 9-min cap.
+        CALL_BUDGET_S.set(None)
+        result = asyncio.run(_dispatch_delegate(**params))
+        jobs.finish(job_id, result=result)
+    except BaseException as exc:  # noqa: BLE001 - record any failure, then let it propagate
+        jobs.finish(job_id, error=f"{type(exc).__name__}: {str(exc)[:300]}")
+        if not isinstance(exc, Exception):
+            raise
+
+
+def _submit_job(params: dict[str, Any]) -> dict[str, Any]:
+    """Queue a delegate call on a background thread; returns at once."""
+    import threading
+
+    from . import jobs
+    job = jobs.create(params.get("prompt") or "", {
+        "role": params.get("role"), "complexity": params.get("complexity")})
+    # Thread starts with an empty context, so CALL_BUDGET_S is reset inside _run_job_blocking.
+    threading.Thread(target=_run_job_blocking, args=(job["job_id"], params),
+                     name=f"job-{job['job_id']}", daemon=True).start()
+    return {"job_id": job["job_id"], "status": "queued"}
+
+
+def _submit_job_process(params: dict[str, Any]) -> dict[str, Any]:
+    """CLI variant: a detached child process owns the job so it outlives the CLI call."""
+    import subprocess
+
+    from . import jobs
+    job = jobs.create(params.get("prompt") or "", {
+        "role": params.get("role"), "complexity": params.get("complexity")})
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "mcp_brain_router.server", "_run-job", job["job_id"]],
+        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        start_new_session=True)
+    jobs.update(job["job_id"], pid=proc.pid, pid_start=jobs._pid_start(proc.pid))
+    assert proc.stdin is not None
+    proc.stdin.write(json.dumps(params).encode("utf-8"))
+    proc.stdin.close()
+    return {"job_id": job["job_id"], "status": "queued"}
+
+
 def create_server():
     """Create and configure the MCP server."""
     if _USE_FASTMCP:
@@ -1120,20 +1187,39 @@ def create_server():
             tools: str | None = None,
         ) -> dict[str, Any]:
             # The description above is generated from config.ROLES (_delegate_description).
-            if role is not None and complexity is not None:
-                return {
-                    "error": "Provide role or complexity, not both",
-                    "backend": "router",
-                    "failure_kind": "validation_error",
-                    "exhausted": False,
-                }
-            if role is not None:
-                return await _delegate_role_impl(role, prompt, orchestrator or "", mode, cwd,
-                                                 effort=effort, data_class=class_, tools=tools)
-            if complexity is None:
-                return _missing_role()
-            return await _delegate_impl(complexity, prompt, model, mode, cwd,
-                                        data_class=class_, tools=tools)
+            return await _dispatch_delegate(prompt, complexity, role, orchestrator, model, mode,
+                                            cwd, effort, class_, tools)
+
+        @server.tool()
+        async def submit(
+            prompt: str,
+            complexity: str | None = None,
+            role: str | None = None,
+            orchestrator: str | None = None,
+            model: str | None = None,
+            mode: str | None = None,
+            cwd: str | None = None,
+            effort: str | None = None,
+            class_: Annotated[str | None, Field(validation_alias="class")] = None,
+            tools: str | None = None,
+        ) -> dict[str, Any]:
+            """Non-blocking delegate: same arguments, returns {job_id, status} at once.
+
+            The job runs the exact delegate code path in the background with the role's FULL
+            deadline (not the ~9-minute MCP client cap). Poll with status(job_id). Job state
+            is stored on disk, so it survives server restarts.
+            """
+            return _submit_job(dict(prompt=prompt, complexity=complexity, role=role,
+                                    orchestrator=orchestrator, model=model, mode=mode, cwd=cwd,
+                                    effort=effort, class_=class_, tools=tools))
+
+        @server.tool()
+        async def status(job_id: str) -> dict[str, Any]:
+            """Status of a submit() job: queued|running|done|error|unknown, elapsed_ms, and when
+            done the same result dict delegate returns. A job whose worker process died is
+            reported as error (failure_kind 'orphaned')."""
+            from . import jobs
+            return jobs.status(job_id)
     else:
         server = Server("mcp-brain-router")
 
@@ -1321,7 +1407,54 @@ def main():
     d.add_argument("--orchestrator", default="apple", choices=["claude", "grok", "antigravity", "apple"],
                    help="the provider that wrote the work; the adversary role never answers on it "
                         "(default: none of the three)")
+    sb = sub.add_parser("submit", help="queue a role run in the background; prints {job_id, status}")
+    sb.add_argument("--role", required=True, choices=[*ROLES, *ROLE_ALIASES])
+    sbsrc = sb.add_mutually_exclusive_group()
+    sbsrc.add_argument("--prompt")
+    sbsrc.add_argument("--prompt-file", help="read the prompt from this file ('-' or omitted: stdin)")
+    sb.add_argument("--tools", choices=list(TOOLS_MODES))
+    sb.add_argument("--cwd")
+    sb.add_argument("--class", dest="data_class")
+    sb.add_argument("--effort")
+    sb.add_argument("--orchestrator", default="apple", choices=["claude", "grok", "antigravity", "apple"])
+    sb.add_argument("--wait", action="store_true", help="block until the job finishes, then print it")
+    st = sub.add_parser("status", help="print a submitted job's status as JSON")
+    st.add_argument("job_id")
+    st.add_argument("--wait", action="store_true", help="poll until done or error")
+    sub.add_parser("_run-job").add_argument("job_id")
     args = parser.parse_args()
+    if args.cmd == "_run-job":
+        _run_job_blocking(args.job_id, json.loads(sys.stdin.read()))
+        return
+    if args.cmd == "status":
+        from . import jobs
+        res = jobs.status(args.job_id)
+        while args.wait and res["status"] in ("queued", "running"):
+            time.sleep(2)
+            res = jobs.status(args.job_id)
+        print(json.dumps(res, indent=2, default=str))
+        sys.exit(0 if res["status"] == "done" else 1)
+    if args.cmd == "submit":
+        from . import jobs
+        if args.prompt is not None:
+            prompt = args.prompt
+        elif args.prompt_file and args.prompt_file != "-":
+            with open(args.prompt_file, encoding="utf-8") as fh:
+                prompt = fh.read()
+        else:
+            prompt = sys.stdin.read()
+        out = _submit_job_process(dict(
+            prompt=prompt, role=args.role, orchestrator=args.orchestrator, cwd=args.cwd or os.getcwd(),
+            effort=args.effort, class_=args.data_class, tools=args.tools))
+        if args.wait:
+            res = jobs.status(out["job_id"])
+            while res["status"] in ("queued", "running"):
+                time.sleep(2)
+                res = jobs.status(out["job_id"])
+            print(json.dumps(res, indent=2, default=str))
+            sys.exit(0 if res["status"] == "done" else 1)
+        print(json.dumps(out))
+        return
     if args.cmd == "roles":
         print(json.dumps(_roles_data(), indent=2))
         return
