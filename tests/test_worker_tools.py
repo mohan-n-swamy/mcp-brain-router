@@ -365,7 +365,7 @@ async def test_needs_cwd_the_delegate_call_with_tools_and_no_cwd_is_refused():
     run.assert_not_called()
 
 
-# ---- the response field, and orange ------------------------------------------
+# ---- the response field, and orange (routes like personal) ------------------------------------------
 
 @pytest.mark.parametrize(("claude_tools", "field"), [("none", "write"), ("write", "write"), ("read", "read")])
 async def test_response_says_what_a_claude_worker_ran_with(claude_tools, field):
@@ -379,18 +379,23 @@ async def test_response_says_what_a_claude_worker_ran_with(claude_tools, field):
 
 
 @pytest.mark.parametrize("tools", ["none", "read", "write"])
-async def test_orange_stays_claude_whatever_tools_says(tools):
+async def test_orange_routes_like_personal_whatever_tools_says(tools):
+    """Orange is no longer pinned to Claude: with grok first in the role it runs on grok,
+    exactly as personal does, for every tools value that grok can serve."""
     cfg = Config(grok_enabled=True, roles={"coder": ["grok-4.7", "gemini-4-neon-high", "claude-sonnet-5-5"]})
     with patch.object(server, "_load_config", return_value=cfg), patch.object(server, "_log_delegation"), \
-            patch("mcp_brain_router.router.backends.call_grok") as g, \
-            patch("mcp_brain_router.router.backends.call_antigravity") as agy, \
+            patch("mcp_brain_router.router.backends.call_grok",
+                  return_value={"content": "c", "usage": None}), \
+            patch("mcp_brain_router.router.backends.call_antigravity",
+                  return_value={"content": "c", "usage": None}), \
             patch("mcp_brain_router.router.backends.call_anthropic_agentic",
                   return_value={"content": "c", "usage": None}):
-        r = await server._delegate_role_impl("coder", "x", "grok", mode="agentic", cwd="/tmp",
+        o = await server._delegate_role_impl("coder", "x", "claude", mode="agentic", cwd="/tmp",
                                              data_class="orange", tools=tools)
-    g.assert_not_called()
-    agy.assert_not_called()
-    assert r["backend"] == "anthropic-cli" and r["class"] == "orange"
+        p = await server._delegate_role_impl("coder", "x", "claude", mode="agentic", cwd="/tmp",
+                                             data_class="personal", tools=tools)
+    assert o["class"] == "orange" and p["class"] == "personal"
+    assert (o["backend"], o["model"], o["tools"]) == (p["backend"], p["model"], p["tools"])
 
 
 # ---- review findings --------------------------------------------------------

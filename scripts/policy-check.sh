@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # lean-rig invariant I22: the router's delegation policy holds.
-#   class orange reaches only Claude and refuses rather than falls through;
+#   class orange routes exactly like class personal (no provider filter);
 #   the <=1,200 B preamble opens every prompt; one deadline per call
 #   (simple 120 s, worker 15 min); the walk passes three failed backends;
 #   gpt-oss skips when cold and takes one generation at a time; Grok returns

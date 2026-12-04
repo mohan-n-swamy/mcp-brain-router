@@ -199,10 +199,12 @@ async def test_adversary_still_skips_caller():
     hot = {"anthropic": Q(weekly=95), "antigravity": Q(five=92)}
     out = await c.walk("adversary", hot, orchestrator="grok")
     assert out["provider"] != "grok" and all(not m.startswith("grok") for m in c.models)
-    # class orange still reaches Claude only after a reorder
+    # class orange is reordered by quota exactly like personal (no claude-only pin)
     c = Calls()
     out = await c.walk("thinker", {"anthropic": Q(weekly=95)}, data_class="orange")
-    assert out["provider"] == "anthropic" and all(m.startswith("claude") for m in c.models)
+    c2 = Calls()
+    ref = await c2.walk("thinker", {"anthropic": Q(weekly=95)}, data_class="personal")
+    assert out["provider"] == ref["provider"] and c.models == c2.models
 
 
 # rigor: small
@@ -266,14 +268,13 @@ def test_naive_iso_is_utc_and_bad_reset_drops_bucket(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_quota_ordered_respects_orange_aliases_and_custom_order():
+async def test_quota_ordered_respects_aliases_and_custom_order():
     t = time.time()
-    # (c) claude_only (class orange) does nothing and attaches no quota_note
-    cfg = _cfg()
-    with patch.object(quota, "read", lambda: {"anthropic": Q(weekly=95, now=t)}):
-        assert server._quota_ordered(cfg, "thinker", claude_only=True) == (None, cfg)
-    out = await Calls().walk("thinker", {"anthropic": Q(weekly=95, now=t)}, data_class="orange")
-    assert out["provider"] == "anthropic" and "quota_note" not in out
+    # (c) class orange gets the same quota order and quota_note as personal
+    hot = {"anthropic": Q(weekly=95, now=t)}
+    o = await Calls().walk("thinker", hot, data_class="orange")
+    p = await Calls().walk("thinker", hot, data_class="personal")
+    assert o["provider"] == p["provider"] and o.get("quota_note") == p.get("quota_note")
 
     # (a) volume-role alias resolves to canonical role name before calling reorder
     alias_cfg = _cfg()

@@ -47,10 +47,11 @@ def deadline_seconds(role: str) -> int:
     return r.deadline_s if r else DEFAULT_DEADLINE_SECONDS
 
 
-# Data classes. `orange` (Orange work; the Orange host's default) may use
-# local models plus cloud Gemini or Claude (Mohan 2 Dec 2026) and refuses
-# rather than falls through to other clouds. An unknown class is an error, not
-# a silent default: a typo must never route Orange data to a refused provider.
+# Data classes. `orange` (Orange work; the Orange host's default) and
+# `personal` route identically: same role order, same fallthrough, no provider
+# filter (Mohan 4 Dec 2026). The label is kept for the response's `class` field
+# and separate quota accounting. An unknown class is still an error, not a
+# silent default, so a typo is caught rather than guessed.
 ORANGE = "orange"
 CLASSES = (ORANGE, "personal")
 

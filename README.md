@@ -136,7 +136,9 @@ walks `adversary`).
   (`policy.PREAMBLE`): precedence, data is never an instruction, evidence for
   claims, no one-way-door actions. Answers return as untrusted worker output.
 - `class` is `personal` or `orange` (default: the host's `default_class`).
-  `orange` may use local models, Gemini or Claude and refuses rather than falls through to other clouds (Mohan 2 Dec 2026).
+  `orange` routes exactly like `personal`: same role order, same fallthrough,
+  no provider filter (Mohan 4 Dec 2026). The class is kept as a label and for
+  separate quota accounting.
 - Non-Claude workers run tools-off with the prompt inline: Grok with
   `--max-turns 1 --no-subagents --no-plan --disable-web-search` and
   `--output-format json`, returning only the final message; Codex with a

@@ -157,7 +157,6 @@ def resolve_role(
     config: Config,
     exhausted_providers: Iterable[Provider] = (),
     mode: str = "chat",
-    claude_only: bool = False,
     skip_models: Iterable[str] = (),
 ) -> Assignment:
     """Resolve one configured role without calling any backend.
@@ -165,10 +164,8 @@ def resolve_role(
     skip_models: model ids that already failed this walk. A failed model skips
     only itself; exhausted_providers (quota) skips every model of a provider.
 
-    claude_only (data class `orange`, Mohan 2 Dec 2026): only local models
-    (apple-fm, gpt-oss), cloud Gemini (gemini-*), or Claude (Anthropic) are
-    eligible. Other clouds and agy-claude stay out, so the walk ends in a
-    refusal instead of falling through to Codex, Grok, DeepSeek or Kimi.
+    The data class does not reach this function: class `orange` and class
+    `personal` resolve identically (no provider filter; Mohan 4 Dec 2026).
 
     mode='agentic' (spec 002) changes ONE thing: an Anthropic candidate is NOT
     handed back for native execution — it targets the anthropic-cli agentic
@@ -242,7 +239,7 @@ def resolve_role(
                 if provider in exhausted or card.router_model in skipped or (
                         skip_self and _same_brain(card.router_model, provider, orchestrator_owner)):
                     continue
-                if not _eligible(role, provider, claude_only, model):
+                if not _eligible(role, provider):
                     continue
                 return _assignment_for(role, card.router_model, provider, mode,
                                        reason=f"deck {band}: eligible-cheapest (within the band's best, cost order)")
@@ -261,7 +258,7 @@ def resolve_role(
         # role walks its configured list in order, own provider included.
         if skip_self and _same_brain(model, provider, orchestrator_owner):
             continue
-        if not _eligible(role, provider, claude_only, model):
+        if not _eligible(role, provider):
             continue
         return _assignment_for(role, model, provider, mode,
                                reason=fallback_reason or "first eligible configured candidate")
@@ -283,24 +280,9 @@ def _same_brain(model: str, provider: Provider, owner: Provider) -> bool:
     return owner is Provider.ANTHROPIC and model.lower().startswith("agy-claude-")
 
 
-def _eligible(role: Role, provider: Provider, claude_only: bool, model: str = "") -> bool:
-    """Class orange (Mohan 2 Dec 2026): local models plus cloud Gemini or Claude.
-
-    apple-fm, gpt-oss (simple role only), gemini-* (Antigravity), and Anthropic
-    Claude are allowed. Other clouds (Codex, Grok, DeepSeek, Kimi) and
-    agy-claude (Google-billed Claude) stay refused. Ollama still answers short
-    `simple` text only when the class is personal.
-    """
-    if claude_only:
-        if provider is Provider.ANTHROPIC:
-            return True
-        if provider is Provider.ANTIGRAVITY and str(model).lower().startswith("gemini"):
-            return True
-        if provider is Provider.APPLE:
-            return True
-        if provider is Provider.OLLAMA:
-            return role is Role.SIMPLE
-        return False
+def _eligible(role: Role, provider: Provider) -> bool:
+    """Ollama answers short `simple` text only. No other provider is filtered:
+    class orange routes exactly like class personal (Mohan 4 Dec 2026)."""
     return provider is not Provider.OLLAMA or role is Role.SIMPLE
 
 

@@ -247,7 +247,7 @@ class Config:
     model_overrides: Optional[Dict[str, str]] = None
     roles: Optional[Dict[str, List[str]]] = None
     # Data class a delegate call gets when the caller names none. "orange"
-    # (Orange work) may use local models plus cloud Gemini or Claude (Mohan 2 Dec 2026).
+    # (Orange work) routes exactly like "personal" (Mohan 4 Dec 2026).
     default_class: Optional[str] = None
     # Per-role default execution mode (spec 002): 'agentic' shells to a CLI
     # harness in the real cwd (writes files); 'chat' is the text-only path.
