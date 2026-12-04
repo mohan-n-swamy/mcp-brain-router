@@ -2,7 +2,7 @@
 
 **Updated:** 2026-11-26
 **Branch/HEAD:** main @ ab97a2d (PRs 30, 31, 32 merged)
-**Hosts:** arunachala at ab97a2d by rig-pull; annapurna `~/work/mcp-brain-router` at ab97a2d (pulled by hand: rig-pull covers the router on consumer Macs only); kedarnath checkout on main. A running MCP server keeps the old code until `/mcp` reconnect.
+**Hosts:** workstation_host at ab97a2d by rig-pull; linux_worker `~/work/mcp-brain-router` at ab97a2d (pulled by hand: rig-pull covers the router on consumer Macs only); mac_host checkout on main. A running MCP server keeps the old code until `/mcp` reconnect.
 
 ## Current goal
 

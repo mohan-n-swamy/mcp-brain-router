@@ -13,7 +13,7 @@
   },
   "vps": {
     "checked": true,
-    "host": "kamakshi",
+    "host": "ops_host",
     "hostname": "vultr",
     "brainRouterDeployed": false,
     "note": "ssh BatchMode OK. No mcp-brain-router container/config/state on host. openbrain-* containers unrelated. Project is local stdio MCP on Mac clients.",

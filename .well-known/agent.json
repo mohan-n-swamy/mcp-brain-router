@@ -1,0 +1,32 @@
+{
+  "schema_version": "1.0",
+  "name": "mcp-brain-router",
+  "title": "mcp-brain-router \u2014 Role-Based Multi-Provider MCP Router",
+  "description": "Role-based multi-provider MCP router for Claude Code, Gemini, Grok, and local LLMs with live subscription quota headroom and fail-open delegation.",
+  "license": "MIT",
+  "url": "https://mohan-n-swamy.github.io/repos/mcp-brain-router/",
+  "repository": "https://github.com/mohan-n-swamy/mcp-brain-router",
+  "documentationUrl": "https://mohan-n-swamy.github.io/repos/mcp-brain-router/llms-full.txt",
+  "llmsTxtUrl": "https://mohan-n-swamy.github.io/repos/mcp-brain-router/llms.txt",
+  "aiManifestUrl": "https://mohan-n-swamy.github.io/repos/mcp-brain-router/ai-manifest.json",
+  "capabilities": [
+    "Eight fixed, auditable role cascades in `config.ROLES` (`thinker`, `adversary`, `coder`, `processor`, `writer`, `explorer`, `qa`, `simple`).",
+    "Cross-provider `adversary` filter that automatically skips the caller's own model provider.",
+    "300-second model health/quota ping cache (`~/.local/state/brain-router-ping.json`) preventing repeated timeout stalls.",
+    "Isolated `agy` one-shot execution cutting input overhead from ~25,640 tokens to ~10,060 tokens via scoped plugin exclusion and deny-all tool hooks."
+  ],
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "llm-router",
+    "multi-agent",
+    "claude-code",
+    "ai-agents",
+    "agent-orchestration",
+    "gemini",
+    "grok",
+    "developer-tools",
+    "python"
+  ]
+}

@@ -54,7 +54,7 @@ def _gpt_oss_lock_in_tmp(tmp_path, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _agy_present(monkeypatch):
-    """agy availability is the binary itself; hosts without one (arunachala)
+    """agy availability is the binary itself; hosts without one (workstation_host)
     must not change what these walk tests mean."""
     monkeypatch.setattr(backends, "_AGY_BIN", "/bin/sh")
 

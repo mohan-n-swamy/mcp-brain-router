@@ -119,7 +119,7 @@ orchestrator's own provider; the other roles walk their order, own provider
 included.
 
 Legacy `delegate(complexity=..., prompt=...)` remains: `cheap` walks `simple`,
-`code` walks `worker`, `adversarial` is Codex alone (for class `orange`, it
+`code` walks `worker`, `adversarial` is Codex alone (for class `restricted`, it
 walks `adversary`).
 
 ## Tier Map
@@ -155,7 +155,7 @@ walks `adversary`).
   means the next tier, no wait), one generation at a time (5 s lock wait), 60 s.
 - A worker that needs tools, and every review courier, runs under
   `scripts/sandbox.sh` (bwrap): only its worktree (read-only for reviews) and
-  that CLI's login are visible, the env is allowlisted, and class `orange` is
+  that CLI's login are visible, the env is allowlisted, and class `restricted` is
   refused.
 
 Claude, Codex, and Grok each register the same MCP with distinct
@@ -210,7 +210,7 @@ codex_enabled = true
 grok_enabled = true
 kimi_enabled = true
 fm_host = "mini"            # ssh host for Apple fm; omit to skip that tier
-# default_class = "orange"  # the Orange host's default
+# default_class = "restricted"  # the Restricted host's default
 # headroom_base_url = "http://localhost:8282"
 
 [model_overrides]
@@ -282,3 +282,14 @@ Check your function call signature against the Usage section above. The tool acc
 ## License
 
 MIT.
+
+## Architecture Visual & AI Agent Web Discovery
+
+![mcp-brain-router Overview](docs/screens/overview.png)
+
+- **Live Web & AI Index Page:** `https://mohan-n-swamy.github.io/repos/mcp-brain-router/`
+- **[AI-README.md](AI-README.md)** — Machine-readable capabilities, inputs, and adaptation playbook for AI coding agents.
+- **[llms.txt](llms.txt)** & **[llms-full.txt](llms-full.txt)** — `llmstxt.org` structured documentation index and single-file full specification corpus.
+- **[ai-manifest.json](ai-manifest.json)** & **[.well-known/agent.json](.well-known/agent.json)** — Schema.org `SoftwareSourceCode` & Agent Card JSON manifests for web/AI crawlers.
+- **[AGENTS.md](AGENTS.md)** — Repository commands and invariants.
+- **[Product Requirements (PRD)](docs/PRD.md)** · **[PR-FAQ](docs/PR-FAQ.md)** · **[HLD](docs/HLD.md)** · **[LLD & Runbook](docs/LLD.md)** · **[2026 Research Notes](docs/RESEARCH-2026.md)**

@@ -721,7 +721,7 @@ def _validate_credentials(backend_name: str, config: Config) -> None:
             raise BackendUnavailableError("grok", "Grok not enabled or not available on PATH")
     elif backend_name == "antigravity":
         # No enable flag: availability is the binary itself, so a host with no
-        # agy (arunachala) skips for free and a host with one needs no config.
+        # agy (workstation_host) skips for free and a host with one needs no config.
         if "/" not in backends._AGY_BIN or not os.access(backends._AGY_BIN, os.X_OK):
             raise BackendUnavailableError("antigravity", "agy not found on PATH")
     elif backend_name == "kimi":

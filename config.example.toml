@@ -11,8 +11,8 @@
 # DeepSeek API key (deepseek-v4-pro in the worker role; unkeyed means skipped)
 deepseek_key = "sk-xxxxxxxxxxxxx"
 
-# Data class a delegate call gets when the caller names none. "orange" (the
-# Orange host's default) reaches Claude only and refuses rather than falls through.
+# Data class a delegate call gets when the caller names none. "restricted" (the
+# Restricted host's default) reaches Claude only and refuses rather than falls through.
 # default_class = "personal"
 
 # Codex CLI availability (role cascades + complexity=adversarial)
