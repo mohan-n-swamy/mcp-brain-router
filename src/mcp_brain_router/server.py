@@ -1377,6 +1377,7 @@ def main():
     blocking stdio loop.
     """
     import argparse
+    import sys  # local import below shadows the module one for all of main()
 
     parser = argparse.ArgumentParser(
         prog="mcp-brain-router",
