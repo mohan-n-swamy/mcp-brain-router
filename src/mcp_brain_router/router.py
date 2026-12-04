@@ -383,7 +383,7 @@ async def route_assignment(
                 headroom_used=False,
                 exhausted=True,
                 tried=["anthropic-cli"],
-                failure_kind="transient_error",
+                failure_kind=getattr(e, "failure_kind", None) or "transient_error",
                 failure_reason=str(e),
             )
     # Non-Claude workers run tools-off unless `tools` says read or write (Grok and
@@ -441,7 +441,8 @@ def _advance_result(name: str, e: Exception) -> "RouteResult":
         exhausted=True,
         tried=[name],
         reset_at=getattr(e, "reset_at", None),
-        failure_kind="quota_exhausted" if quota else "transient_error",
+        # A timeout stays `timeout` (the backend sets it); only an unlabelled blip is transient.
+        failure_kind="quota_exhausted" if quota else (getattr(e, "failure_kind", None) or "transient_error"),
         failure_reason=str(e),
     )
 

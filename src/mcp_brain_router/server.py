@@ -106,6 +106,14 @@ def _mcp_budget() -> float | None:
     return v if v > 0 else None
 
 
+# Standing rule (Mohan, 2026-12-04, all providers): a `submit` job has no time limit.
+# No role deadline and no per-model cap; ASYNC_JOB_LIMIT_S is only a finite stand-in for
+# "unbounded" because some CLIs need a number (agy --print-timeout).
+ASYNC_JOB_LIMIT_S = 24 * 60 * 60
+UNBOUNDED_JOB: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "brain_router_unbounded_job", default=False
+)
+
 CALL_BUDGET_S: contextvars.ContextVar[float | None] = contextvars.ContextVar(
     "brain_router_call_budget", default=_mcp_budget())
 RETRYABLE_KINDS = frozenset({"process_error", "network_error"})
@@ -592,12 +600,20 @@ async def _delegate_role_impl(
         # rig). A walk that outlives it loses its answer and leaves the worker running, so a call
         # that came through MCP gets a budget under that limit. The shell entry lifts it.
         budget = CALL_BUDGET_S.get()
-        if budget and budget < total_s:
+        unbounded = UNBOUNDED_JOB.get()
+        if unbounded:
+            total_s = ASYNC_JOB_LIMIT_S
+        elif budget and budget < total_s:
             total_s = int(budget)
         deadline = time.monotonic() + total_s
-        reserve_s = max(ping.RESERVE_S, total_s // 10)
+        # An async job keeps the normal reserve so a failed model still leaves time
+        # for the next one; every model gets the whole job limit as its cap.
+        reserve_s = ping.RESERVE_S if unbounded else max(ping.RESERVE_S, total_s // 10)
         # A 30-minute role lets one call run 15 minutes; the others keep the CLI cap.
-        backends.CALL_CAP.set(total_s / 2 if total_s >= 1800 else None)
+        if unbounded:
+            backends.CALL_CAP.set(float(total_s))
+        else:
+            backends.CALL_CAP.set(total_s / 2 if total_s >= 1800 else None)
 
         def has_next(model: str) -> bool:
             try:
@@ -1082,6 +1098,7 @@ def _run_job_blocking(job_id: str, params: dict[str, Any]) -> None:
         jobs.mark_running(job_id)
         # No MCP client is waiting on a submit: the role's own deadline applies, not the 9-min cap.
         CALL_BUDGET_S.set(None)
+        UNBOUNDED_JOB.set(True)
         result = asyncio.run(_dispatch_delegate(**params))
         jobs.finish(job_id, result=result)
     except BaseException as exc:  # noqa: BLE001 - record any failure, then let it propagate
