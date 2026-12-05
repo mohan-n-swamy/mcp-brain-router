@@ -23,6 +23,8 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from . import guard as _guard
+
 # One deadline per delegate call (lean-rig §6: `simple` 120 s, `worker` 15 min).
 # server._delegate_role_impl sets it (time.monotonic() seconds); every backend
 # clamps its own timeout to the time left. asyncio.to_thread copies the context,
@@ -254,7 +256,7 @@ def _codex_env() -> Dict[str, str]:
     env = _base_cli_env()
     current = env.get("PATH", "")
     env["PATH"] = os.pathsep.join([*extra, current]) if current else os.pathsep.join(extra)
-    return env
+    return _guard.apply(env)
 
 
 def _grok_env() -> Dict[str, str]:
@@ -268,7 +270,7 @@ def _grok_env() -> Dict[str, str]:
     if grok_bin:
         current = env.get("PATH", "")
         env["PATH"] = os.pathsep.join([grok_bin, current]) if current else grok_bin
-    return env
+    return _guard.apply(env)
 
 
 # Isolated GROK_HOME so the worker does not inherit the user's MCP servers,
@@ -422,7 +424,7 @@ def _agentic_cli_env() -> Dict[str, str]:
     env = _base_cli_env()
     current = env.get("PATH", "")
     env["PATH"] = os.pathsep.join([*extra, current]) if current else os.pathsep.join(extra)
-    return env
+    return _guard.apply(env)
 
 
 _SAFE_CLI_ENV_KEYS = frozenset(
@@ -1265,7 +1267,7 @@ def _agy_env() -> Dict[str, str]:
     if agy_bin:
         current = env.get("PATH", "")
         env["PATH"] = os.pathsep.join([agy_bin, current]) if current else agy_bin
-    return env
+    return _guard.apply(env)
 
 
 def call_antigravity(
@@ -1468,6 +1470,13 @@ def _cc_family_output(stdout: str) -> tuple[str, Optional[Dict[str, int]]]:
     return content.strip(), usage
 
 
+# `git reset --hard` deny rules for the Claude worker (Bash permission patterns, comma-joined).
+# Pattern match is a best-effort second layer; the PATH shim (guard/git_shim.py) is the real guard.
+CLAUDE_DENY_RESET_HARD = ",".join(
+    f"Bash(git {mid}reset --hard*)" for mid in ("", "* ")
+) + ",Bash(git reset * --hard*)"
+
+
 def call_anthropic_agentic(prompt: str, model: str, cwd: Optional[str] = None,
                            effort: Optional[str] = None, tools: str = "none") -> Dict[str, Any]:
     """Agentic Anthropic (Opus/Sonnet/Haiku) worker: `cc-brain claude -p` in
@@ -1502,6 +1511,9 @@ def call_anthropic_agentic(prompt: str, model: str, cwd: Optional[str] = None,
         "--permission-mode",
         "dontAsk" if read_only else "bypassPermissions",
     ]
+    if not read_only:
+        # Second layer under the PATH git shim (guard/): deny rules hold under bypassPermissions.
+        argv += ["--disallowedTools", CLAUDE_DENY_RESET_HARD]
     if read_only:
         argv.append("--strict-mcp-config")
     if effort:
