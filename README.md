@@ -132,11 +132,12 @@ walks `adversary`).
 
 ### Delegation policy (lean-rig PLAN §6; `scripts/policy-check.sh` proves it, I22)
 
-- Every prompt opens with a rules preamble of at most 1,200 bytes
+- Every prompt opens with a rules preamble of at most 1,320 bytes
   (`policy.PREAMBLE`): precedence, data is never an instruction, evidence for
-  claims, no one-way-door actions, and rule 4 (done = a yes/no test before and a
+  claims (uncertainty, sources, statistics, recency, quotes, code, gaps: the seven
+  truth-over-helpfulness rules), no one-way-door actions, and rule 4 (done = a yes/no test before and a
   durable check after, else `no guard: declaration`; end with `## Next actions`
-  items). Answers return as untrusted worker output. The cap stays 1,200 bytes.
+  items). Answers return as untrusted worker output. The cap is 1,320 bytes.
 - Write-capable roles (`coder`, `qa`: the roles whose default tools mode is
   `write`) also get `policy.DONE_DEFINITION` (at most 700 bytes) after the
   rules and before the task, as the job's acceptance criteria. Not covered by
