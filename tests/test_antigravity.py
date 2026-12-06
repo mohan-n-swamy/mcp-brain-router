@@ -177,7 +177,9 @@ def test_missing_agy_is_a_free_skip(monkeypatch):
 
 def test_agy_env_prepends_its_bin(monkeypatch):
     monkeypatch.setattr(backends, "_AGY_BIN", "/opt/homebrew/bin/agy")
-    assert backends._agy_env()["PATH"].split(os.pathsep)[0] == "/opt/homebrew/bin"
+    parts = backends._agy_env()["PATH"].split(os.pathsep)
+    # the git guard dir is first; agy's own bin dir comes right after it
+    assert parts[1] == "/opt/homebrew/bin"
 
 
 

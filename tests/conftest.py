@@ -14,6 +14,12 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
+def _state_dir_in_tmp(tmp_path_factory, monkeypatch):
+    """Provider env builders install the git guard shim under the state dir: never the LIVE one."""
+    monkeypatch.setenv("BRAIN_ROUTER_STATE_DIR", str(tmp_path_factory.mktemp("router-state")))
+
+
+@pytest.fixture(autouse=True)
 def _delegation_log_in_tmp(tmp_path, monkeypatch):
     """Never let a test append to the LIVE audit log. 274 rows with
     caller=unknown / elapsed_ms=0 in ~/.local/state/brain-router-delegations.jsonl
