@@ -1,6 +1,6 @@
 """One ROLES table (config.ROLES) is the only definition of the roles. What a caller
 reads (tool description, refusal, README block) is generated from it, `worker` still
-resolves as the coder, a call with no role is refused with the table, and every role
+resolves as the processor, a call with no role is refused with the table, and every role
 has a candidate for every known caller."""
 from __future__ import annotations
 

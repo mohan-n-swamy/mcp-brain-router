@@ -2,6 +2,10 @@
 
 # CHANGELOG — mcp-brain-router
 
+## 2026-12-06: role orders restored to D19 (branch annapurna/i22-restore-d19)
+
+`config.py` had drifted from D19 (dotagents `specs/lean-rig/DECISIONS.md`, Mohan 2026-11-25) since `f02a2b51` (4 Dec, live install taken byte-for-byte). Restored: thinker/adversary opus before carbon; processor (and its alias `worker`) hydrogen before neon; writer opus before carbon; explorer grok before hydrogen. `tests/test_policy.py::test_d17_role_order` and the README block were right and are unchanged; lean-rig I22 is green again. Stale "alias of coder" comments now say processor.
+
 ## 2026-12-06: preamble rule 4 and DONE_DEFINITION (branch annapurna/mechanism-tenet)
 
 Founding tenets 1 and 2 (mechanism, action; Mohan, 6 Dec 2026) enter every delegate prompt. `policy.PREAMBLE` gains rule 4, "Done = verification before + guard after": a change is done only with a yes/no test run before it ships and a durable check that fires when it breaks again, else `no guard: declaration`; every deliverable ends with `## Next actions` items (owner, ISO due date, proof). The preamble is 1,162 bytes, inside the unchanged `PREAMBLE_MAX_BYTES` of 1,200, so the test, `scripts/policy-check.sh` and the docs keep their number. `policy.DONE_DEFINITION` (574 bytes, cap `DONE_DEFINITION_MAX_BYTES` 700) is appended, between the rules and the task, for the roles in `policy.WRITE_ROLES` (default tools mode `write`: `coder`, `qa`); `with_preamble(prompt, role)` takes the role and `_delegate_role_impl` passes it. Tests in `tests/test_policy.py`: rule 4 present, `DONE_DEFINITION` appended for coder and qa (also through the real role walk), absent for simple and every other role, both texts byte-capped and free of path, file and URL shapes. Not covered: `decide`, `status`, `roles`, and `adversarial` with an explicit model (rules only). 18 tests fail identically on main `1033bb4` and on this branch (cause not investigated here: role-order, failover and README-table checks); none is new.
