@@ -594,7 +594,7 @@ async def _delegate_role_impl(
         last_reset_at: str | None = None
         last_failure_reason: str | None = None
         last_failure_kind: str | None = None
-        sent_prompt = with_preamble(prompt)
+        sent_prompt = with_preamble(prompt, role_enum.value)
         total_s = deadline_seconds(role_enum.value)
         # An MCP client stops waiting for a tool call (Claude Code: MCP_TOOL_TIMEOUT, 600 s on this
         # rig). A walk that outlives it loses its answer and leaves the worker running, so a call
