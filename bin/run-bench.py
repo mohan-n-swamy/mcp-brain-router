@@ -49,7 +49,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-SPEC = Path.home() / "code workshop" / "specs" / "001-agent-capability-routing"
+SPEC = Path(os.environ.get("CODE_WORKSHOP") or Path.home() / "work" / "code-workshop") / "specs" / "001-agent-capability-routing"
 JOBS = SPEC / "bench" / "jobs"
 ROUTING = SPEC / "bench" / "routing-today.json"
 RESULTS = SPEC / "bench" / "results.json"
@@ -239,7 +239,7 @@ def _attachment_text(fixture: dict, scratch: str) -> str:
     # and instead rewrote it in place, 76 insertions into a production file, while
     # b3-write-test added a test to the repo. Both runs did it. The job stays real
     # because the content is identical; only the path it can reach changes.
-    vault = pathlib.Path.home() / "code workshop"
+    vault = pathlib.Path(os.environ.get("CODE_WORKSHOP") or pathlib.Path.home() / "work" / "code-workshop")
     box = pathlib.Path(scratch)
     out = []
     for a in fixture["input"].get("attachments", []):
@@ -1103,7 +1103,7 @@ def main() -> int:
     ap.add_argument("--trials", type=int, default=TRIALS,
                     help=f"trials per cell (R30 default {TRIALS}; Mohan 2026-09-05: week 0 "
                          "may run fewer to cap spend, the plan hash carries the number)")
-    ap.add_argument("--cwd", default=str(Path.home() / "code workshop"))
+    ap.add_argument("--cwd", default=os.environ.get("CODE_WORKSHOP") or str(Path.home() / "work" / "code-workshop"))
     args = ap.parse_args()
     REMEASURE = bool(args.remeasure)
     if args.trials < 1:

@@ -39,7 +39,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 from mcp_brain_router.deck import BAND_FLOORS  # noqa: E402
 
-PACK = Path.home() / "code workshop" / "specs" / "001-agent-capability-routing"
+PACK = Path(os.environ.get("CODE_WORKSHOP") or Path.home() / "work" / "code-workshop") / "specs" / "001-agent-capability-routing"
 DEFAULT_DECK = Path.home() / ".local" / "state" / "brain-router" / "deck.json"
 DEFAULT_AGENTS = Path.home() / ".claude" / "agents"
 DELEGATE_TOOL = "mcp__brain-router__delegate"

@@ -183,7 +183,7 @@ def run(step: str, cmd: list[str]) -> None:
         raise SystemExit(rc)
 
 
-RESULTS = Path.home() / "code workshop" / "specs" / "001-agent-capability-routing" / "bench" / "results.json"
+RESULTS = Path(os.environ.get("CODE_WORKSHOP") or Path.home() / "work" / "code-workshop") / "specs" / "001-agent-capability-routing" / "bench" / "results.json"
 
 
 def spread_flags() -> list[str]:

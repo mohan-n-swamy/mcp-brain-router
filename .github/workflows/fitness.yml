@@ -59,6 +59,8 @@ jobs:
           tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
           case "$BEFORE" in ''|0000000000000000000000000000000000000000) range=$AFTER ;; *) range="$BEFORE..$AFTER" ;; esac
           "$RUNNER_TEMP/gitleaks" git --no-banner --redact --log-opts="$range" mcp-brain-router
+      - name: retired Mac Code Workshop paths (MSEE-128; needs no RIG_READ_TOKEN)
+        run: bash mcp-brain-router/scripts/code-workshop-paths.sh mcp-brain-router
       - name: fitness.sh ci mcp-brain-router (I22, seam, freeze)
         env:
           RIG_SRC: ${{ github.workspace }}
