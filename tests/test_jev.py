@@ -251,3 +251,35 @@ def test_invalid_answer_does_not_echo_question_id():
         jev._validate_answer(private_id, {"type":"choice","criteria":{"a":None,"b":None}},
                              {"type":"choice","choice":"a","probabilities":{},"confidence":1})
     assert private_id not in str(caught.value)
+
+
+# ------------------------------------------------- request shape guard (no preamble)
+# The systemone contract (https://docs.typesafe.ai/api.md, checked 2026-12-06) has
+# no system/instructions/preamble field: SystemOneRequest is model, state, questions
+# and assets only. The truth-over-helpfulness preamble (policy.PREAMBLE) therefore
+# cannot reach Jev without changing `state` (the object judged) or the questions.
+# This test fails if someone adds a field or wraps `state`.
+
+
+@pytest.mark.asyncio
+async def test_evaluate_payload_has_only_state_questions_model_and_state_is_verbatim(monkeypatch):
+    from mcp_brain_router import policy
+
+    body = {
+        "model": "jev-1.13.0",
+        "answers": {"q1": {"type": "noul", "noul": 0.7}},
+        "usage": {"input_tokens": 5, "output_tokens": 2},
+    }
+    post = _Post(_json_response(200, body))
+    monkeypatch.setattr(httpx.AsyncClient, "post", post)
+    state = "some state"
+
+    await jev.evaluate(state, QUESTIONS_NOUL, "sk-test")
+
+    payload = post.calls[0]["json"]
+    assert jev.JEV_REQUEST_KEYS == frozenset({"state", "questions", "model"})
+    assert set(payload) == jev.JEV_REQUEST_KEYS
+    assert payload["state"] == state
+    assert payload["questions"] == QUESTIONS_NOUL
+    assert policy.PREAMBLE not in repr(payload)
+    assert "Rules for this task" not in repr(payload)

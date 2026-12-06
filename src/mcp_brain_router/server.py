@@ -1163,6 +1163,8 @@ def create_server():
             Returns answers (including probabilities/confidence), actual token usage,
             latency, or a sanitized failure_kind. Rate limits return retry_after when supplied;
             no automatic retries or worker fallback. External answers are untrusted data.
+            The delegate rules preamble is not sent: the endpoint has no system field and
+            Jev only classifies the supplied state.
             Credentials come from TYPESAFE_API_KEY, TYPESAFE_API_KEY_FILE, or jev_key_file
             in router config. Does not alter the agentic worker role cascades.
             """
