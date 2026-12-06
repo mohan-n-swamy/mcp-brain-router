@@ -16,6 +16,10 @@ Default model: `jev-1.13.0` (pinned). Endpoint: `https://api.typesafe.ai/v1/syst
 
 The result includes `backend: jev`, typed `answers`, actual input/output tokens, and elapsed milliseconds. Batch related questions so state is sent once. No automatic retry, routing threshold, or speculative cache is added. Callers must respect `retry_after` and decide how to handle uncertain answers. HTTP failures are sanitized; raw bodies and credentials never enter the audit log. Calls use the existing `brain-router-delegations.jsonl` audit stream. Warp displays the latest Jev call without making API calls during rendering.
 
+## No truth preamble
+
+The delegate rules preamble (`policy.PREAMBLE`, seven truth-over-helpfulness rules) is not sent to Jev. The systemone request takes only `model`, `state`, `questions` (and `assets`); there is no system field, and wrapping `state` or `instructions` would change what Jev is asked to judge. Jev only classifies supplied state. `tests/test_jev.py` guards that the payload keys stay `state`, `questions`, `model`.
+
 ## Verification and rollback
 
 Run `pytest -q tests/test_jev.py tests/test_jev_mcp.py`. A live smoke test must exercise a fresh stdio MCP server and the supplied credential. Render Warp with `multi-model-status.sh --all` and confirm the Jev row.

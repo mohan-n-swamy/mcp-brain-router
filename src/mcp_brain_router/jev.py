@@ -37,6 +37,16 @@ _TAILNET = ipaddress.ip_network("100.64.0.0/10")
 
 _QUESTION_TYPES = frozenset({"noul", "choice", "score"})
 
+# NO PREAMBLE (2026-12-06): the seven truth-over-helpfulness rules (policy.PREAMBLE)
+# are deliberately NOT sent to Jev. The systemone request has no system, instructions
+# or preamble field (model, state, questions, assets only), so the only places to put
+# text are `state` (the object Jev judges; prefixing it changes what is asked) and the
+# per-question `instructions` (part of each question). Jev is a typed classifier over
+# the supplied state (choice/score/noul), not a writer of facts, sources, quotes or
+# code, so the rules have nothing to govern. Do not invent a side-channel; the
+# request keys are guarded by tests/test_jev.py.
+JEV_REQUEST_KEYS = frozenset({"state", "questions", "model"})
+
 
 class JevError(Exception):
     """Raised for any Jev request/response failure.
