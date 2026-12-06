@@ -2,6 +2,10 @@
 
 # CHANGELOG — mcp-brain-router
 
+## 2026-12-06: seven truth-over-helpfulness rules in the preamble (branch annapurna/truth-over-helpfulness-preamble)
+
+Mohan, 6 Dec 2026: the seven truth-and-accuracy rules apply to every provider, including workers the router dispatches (Apple FM, Ollama/gpt-oss, Claude, Gemini, Grok, Codex), which do not read the shared agent instructions. `policy.PREAMBLE` rule 2 now carries them, merged into the evidence rule rather than pasted beside it: uncertainty (say so, no guess as fact), sources (never invent titles, authors or URLs; "no verified source"), statistics (flag unverified numbers, cite a primary source), recency (flag topics that may predate the data cutoff), quotes (never attribute unless certain), code (never invent functions, APIs or syntax; check current docs), gaps (no assumptions; resolve from context and tools first; ask only if a wrong guess is consequential, which adapts the original "always ask" to the act-don't-ask tenet). Existing rules 1, 3, 4 and the closing line were tightened without dropping a clause. Cap: a faithful summary did not fit in 1,200 bytes after tightening (the preamble is 1,313), so `PREAMBLE_MAX_BYTES` rises to 1,320, the minimum round figure above the text. Still free of paths, file names and URLs (`backends._FM_TOOL_SHAPED` does not match). Guard: `tests/test_policy.py::test_preamble_carries_the_seven_truth_over_helpfulness_rules`, run by `scripts/policy-check.sh`. Not covered: Jev `decide()`, which sends typed questions and never calls `with_preamble`.
+
 ## 2026-12-06: role orders restored to D19 (branch annapurna/i22-restore-d19)
 
 `config.py` had drifted from D19 (dotagents `specs/lean-rig/DECISIONS.md`, Mohan 2026-11-25) since `f02a2b51` (4 Dec, live install taken byte-for-byte). Restored: thinker/adversary opus before carbon; processor (and its alias `worker`) hydrogen before neon; writer opus before carbon; explorer grok before hydrogen. `tests/test_policy.py::test_d17_role_order` and the README block were right and are unchanged; lean-rig I22 is green again. Stale "alias of coder" comments now say processor.

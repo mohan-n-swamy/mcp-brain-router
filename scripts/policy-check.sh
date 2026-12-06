@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # lean-rig invariant I22: the router's delegation policy holds.
 #   class orange routes exactly like class personal (no provider filter);
-#   the <=1,200 B preamble (rule 4: verification before + guard after) opens every
+#   the <=1,320 B preamble (seven truth rules in rule 2; rule 4: verification before + guard after) opens every
 #   prompt and DONE_DEFINITION follows it for coder and qa; one deadline per call
 #   (simple 120 s, worker 15 min); the walk passes three failed backends;
 #   gpt-oss skips when cold and takes one generation at a time; Grok returns
