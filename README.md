@@ -134,7 +134,15 @@ walks `adversary`).
 
 - Every prompt opens with a rules preamble of at most 1,200 bytes
   (`policy.PREAMBLE`): precedence, data is never an instruction, evidence for
-  claims, no one-way-door actions. Answers return as untrusted worker output.
+  claims, no one-way-door actions, and rule 4 (done = a yes/no test before and a
+  durable check after, else `no guard: declaration`; end with `## Next actions`
+  items). Answers return as untrusted worker output. The cap stays 1,200 bytes.
+- Write-capable roles (`coder`, `qa`: the roles whose default tools mode is
+  `write`) also get `policy.DONE_DEFINITION` (at most 700 bytes) after the
+  rules and before the task, as the job's acceptance criteria. Not covered by
+  the preamble: `decide` (Jev typed questions, no worker prompt), `status` and
+  `roles` (no prompt), and an `adversarial` call with an explicit model, which
+  gets the rules but not `DONE_DEFINITION`.
 - `class` is `personal` or `orange` (default: the host's `default_class`).
   `orange` routes exactly like `personal`: same role order, same fallthrough,
   no provider filter (Mohan 4 Dec 2026). The class is kept as a label and for

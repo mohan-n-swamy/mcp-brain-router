@@ -1,6 +1,6 @@
 """Delegation policy (lean-rig PLAN §6, invariant I22); scripts/policy-check.sh runs it.
 
-Proves: the D5 role orders, the data class (orange routes exactly like personal), the preamble, one deadline per call, the walk past three failed
+Proves: the D5 role orders, the data class (orange routes exactly like personal), the preamble (rule 4) and DONE_DEFINITION for coder and qa, one deadline per call, the walk past three failed
 backends, gpt-oss's cold skip and lock, Grok's final message from a narrated
 answer, Codex's closed stdin and the review sandbox's denials.
 
@@ -256,6 +256,58 @@ def test_preamble_size_and_content():
     # The text-only tiers reject tool-shaped prompts; the preamble must not be one.
     assert not backends._FM_TOOL_SHAPED.search(text)
     assert policy.with_preamble("X").endswith("--- task ---\nX")
+
+
+def test_preamble_rule_4_done_means_verification_before_and_guard_after():
+    """Tenet 1 and 2 (mechanism, action) as delegate rule 4, inside the same byte cap."""
+    text = policy.PREAMBLE
+    rule4 = text.split("4. ", 1)[1].split("\n", 1)[0]
+    for needle in ("Done = verification before + guard after", "yes/no test",
+                   "durable check", "no guard: declaration", "## Next actions",
+                   "owner", "ISO due date", "proof"):
+        assert needle in rule4, needle
+    assert len(text.encode()) <= policy.PREAMBLE_MAX_BYTES
+
+
+def test_done_definition_is_appended_for_coder_and_qa_only():
+    assert policy.WRITE_ROLES == frozenset({"coder", "qa"})
+    for role in ("coder", "qa"):
+        sent = policy.with_preamble("X", role)
+        assert policy.DONE_DEFINITION in sent
+        assert sent.endswith("--- task ---\nX")  # the task is still last
+        assert sent.index(policy.DONE_DEFINITION) < sent.index("--- task ---")
+    for role in ("simple", "thinker", "processor", "worker", "explorer", "writer", "adversary", None):
+        assert policy.DONE_DEFINITION not in policy.with_preamble("X", role), role
+        assert policy.with_preamble("X", role) == policy.PREAMBLE + "X"
+
+
+def test_done_definition_is_byte_capped_and_tool_shape_free():
+    text = policy.DONE_DEFINITION
+    assert 0 < len(text.encode()) <= policy.DONE_DEFINITION_MAX_BYTES == 700
+    for needle in ("Acceptance criteria", "Before it ships", "After it ships", "no guard: declaration", "## Next actions"):
+        assert needle in text, needle
+    assert not backends._FM_TOOL_SHAPED.search(text)
+    assert len(policy.with_preamble("", "coder").encode()) <= (
+        policy.PREAMBLE_MAX_BYTES + policy.DONE_DEFINITION_MAX_BYTES)
+
+
+async def test_role_walk_sends_done_definition_to_coder_and_qa_not_simple():
+    got = {}
+    for role in ("coder", "qa", "simple"):
+        calls = Calls()
+
+        def claude(prompt, model, cwd=None, effort=None, **kw):
+            calls.note("claude", prompt)
+            return {"content": "ok", "usage": None}
+
+        with (patch.object(backends, "call_anthropic_agentic", side_effect=claude),
+              patch.object(backends, "call_antigravity",
+                           side_effect=lambda *a, **k: {"content": " ", "usage": {}})):  # empty: walk on
+            await _walk(_cfg(), role)
+        got[role] = [p for p, _ in calls.seen.values()]
+    for role in ("coder", "qa"):
+        assert got[role] and all(policy.DONE_DEFINITION in p for p in got[role]), role
+    assert got["simple"] and not any(policy.DONE_DEFINITION in p for p in got["simple"])
 
 
 async def test_adversarial_tier_sends_the_preamble():
