@@ -21,7 +21,7 @@ import re
 import sys
 from pathlib import Path
 
-PACK = Path.home() / "code workshop/specs/001-agent-capability-routing"
+PACK = Path(os.environ.get("CODE_WORKSHOP") or Path.home() / "work" / "code-workshop") / "specs" / "001-agent-capability-routing"
 BANDS = PACK / "SKILL-BANDS.md"
 TREES = [Path.home() / ".claude/skills", Path.home() / ".agents/skills"]
 # Files that quote the disposition counts and must agree with SKILL-BANDS.md.

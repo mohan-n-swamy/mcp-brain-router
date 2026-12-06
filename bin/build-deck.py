@@ -45,7 +45,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-SPEC = Path.home() / "code workshop" / "specs" / "001-agent-capability-routing"
+SPEC = Path(os.environ.get("CODE_WORKSHOP") or Path.home() / "work" / "code-workshop") / "specs" / "001-agent-capability-routing"
 CARDS = Path.home() / ".local" / "state" / "brain-router" / "cards.json"
 RESULTS = SPEC / "bench" / "results.json"
 OUT = Path.home() / ".local" / "state" / "brain-router" / "deck.json"

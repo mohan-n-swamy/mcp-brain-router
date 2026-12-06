@@ -30,11 +30,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import pathlib
 import sys
 
 STATE = pathlib.Path.home() / ".local" / "state" / "brain-router"
-SPEC = pathlib.Path.home() / "code workshop" / "specs" / "001-agent-capability-routing"
+SPEC = pathlib.Path(os.environ.get("CODE_WORKSHOP") or pathlib.Path.home() / "work" / "code-workshop") / "specs" / "001-agent-capability-routing"
 
 # The router calls the CLI's configured default. README + config name Kimi K3.
 DEFAULT_CARD = {"kimi": "kimi-k3", "moonshot": "kimi-k3"}
