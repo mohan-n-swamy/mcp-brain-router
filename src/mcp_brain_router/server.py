@@ -30,6 +30,7 @@ except ImportError:
     _USE_FASTMCP = False
 
 from . import backends, jev, ping, quota
+from . import design
 from .backends import BackendError  # base of the whole error family (router's subclass it)
 from .config import ROLE_ALIASES, ROLES, TOOLS_MODES, Config, ConfigError, below_floor, render_roles, slot_level
 from .policy import deadline_seconds, resolve_class, with_preamble
@@ -1020,6 +1021,7 @@ def _roles_data() -> dict[str, Any]:
             for r in ROLES.values()
         ],
         "aliases": dict(ROLE_ALIASES),
+        "design_defaults": design.summary(),
     }
 
 
@@ -1073,6 +1075,7 @@ are skipped for the adversary role only."""
 async def _dispatch_delegate(prompt, complexity=None, role=None, orchestrator=None, model=None,
                              mode=None, cwd=None, effort=None, class_=None, tools=None):
     """The delegate tool body, shared by delegate and the async submit path (routing untouched)."""
+    prompt = design.with_design_defaults(prompt, class_)  # Stitch design defaults (Mohan 4 Dec 2026)
     if role is not None and complexity is not None:
         return {
             "error": "Provide role or complexity, not both",
