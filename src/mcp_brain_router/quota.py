@@ -7,8 +7,10 @@ The deck path has its own gate (deck.py) and does not use this module.
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -20,6 +22,13 @@ HOT_PCT = 90.0       # at or above this used %, a provider goes last
 PACE_SLACK = 10.0    # points ahead of the week's elapsed share before a provider yields first place
 WEEK_S = 604800
 VOLUME_ROLES = {"coder", "processor", "explorer", "simple", "worker"}
+
+# Pacing (quota.json, below): per provider lane, pct_left against the share of the period still ahead.
+PACING_FILE = Path(os.environ.get("BRAIN_ROUTER_QUOTA_FILE") or Path.home() / ".config" / "brain-router" / "quota.json")
+PACING_STALE_H = float(os.environ.get("BRAIN_ROUTER_QUOTA_STALE_H") or 24)  # an older entry is missing data (and the guard goes red)
+FLOOR_PCT = float(os.environ.get("BRAIN_ROUTER_QUOTA_FLOOR_PCT") or 15)     # below this left, a lane is skipped
+HEARTBEAT_DIR = Path(os.environ.get("BRAIN_ROUTER_HEARTBEAT_DIR") or Path.home() / ".local" / "state" / "ops-heartbeat")
+log = logging.getLogger(__name__)
 
 
 _BAD = object()
@@ -236,3 +245,223 @@ def reorder(slots, quota: dict, role: str, now: float):
         return out, "; ".join(fam_notes + notes) or None
     except Exception:  # noqa: BLE001 — reorder must never raise
         return saved, None
+
+
+# --- pacing: quota.json, one entry per lane ----------------------------------------------------
+# {"grok": {"pct_left": 22, "resets_at": "<ISO with offset>", "period_days": 7, "updated_at": "<ISO with offset>"}}
+# Lanes are the keys an outside writer (the EA) updates: claude, gemini, agy, grok, local. Extra keys
+# (claude-api: the org's API spend, no router model) are kept and never routed. Fail open: a lane with no
+# usable entry keeps the order it had, and says so in the log. An entry older than 24 h still routes until
+# its resets_at passes (the guard goes red instead); one that has passed or is malformed is missing data.
+LANES = ("claude", "gemini", "agy", "grok", "local")
+LANE_OF_STATUS_CACHE = {"anthropic": ("claude",), "antigravity": ("agy", "gemini"), "grok": ("grok",)}
+_LANE_PREFIX = (("agy-claude-", "agy"), ("gemini", "gemini"), ("claude", "claude"), ("grok", "grok"),
+                ("apple", "local"), ("gpt-oss", "local"))
+_warned: set = set()
+
+
+def lane_of(model: str) -> str | None:
+    m = model.lower()
+    return next((lane for prefix, lane in _LANE_PREFIX if m.startswith(prefix)), None)
+
+
+def _stamp(v) -> float | None:
+    """ISO string with an explicit offset -> epoch; anything else (no offset, junk) is None."""
+    try:
+        dt = datetime.fromisoformat(v.replace("Z", "+00:00"))
+    except (AttributeError, ValueError):
+        return None
+    return None if dt.tzinfo is None else dt.timestamp()
+
+
+def _iso_at(ts: float) -> str:
+    return datetime.fromtimestamp(ts, timezone.utc).isoformat(timespec="seconds")
+
+
+def _entry(raw, now: float, stale_h: float | None = None):
+    """(entry | None, why-not). entry = pct_left, resets_at (epoch), period_days, updated_at (epoch), skip_since.
+    stale_h=None: age is not judged (routing keeps an old reading until the period resets, since pct_left only
+    falls inside a period, so it can under-demote but never wrongly demote; the guard judges age)."""
+    if not isinstance(raw, dict):
+        return None, "not an object"
+    pct, period = _num(raw.get("pct_left")), _num(raw.get("period_days"))
+    reset, upd = _stamp(raw.get("resets_at")), _stamp(raw.get("updated_at"))
+    if pct is None or not 0 <= pct <= 100:
+        return None, "pct_left is not a number from 0 to 100"
+    if period is None or period <= 0:
+        return None, "period_days is not a positive number"
+    if reset is None:
+        return None, "resets_at is not an ISO time with an offset"
+    if reset <= now:
+        return None, "resets_at has passed (the reading is from before the reset)"
+    if upd is None:
+        return None, "updated_at is not an ISO time with an offset"
+    if stale_h is not None and now - upd > stale_h * 3600:
+        return None, f"older than {stale_h:g} h"
+    since = _stamp(raw.get("skip_since"))
+    return {"pct_left": pct, "resets_at": reset, "period_days": period, "updated_at": upd,
+            "skip_since": min(upd, since) if since is not None else upd}, None
+
+
+def _carry_skip(old, new: dict) -> None:
+    """skip_since = when a lane first read under the floor; kept while it stays there, so a status-line
+    reading that moves updated_at forward does not shrink the window the guard looks back over."""
+    under = lambda e: isinstance(e, dict) and _num(e.get("pct_left")) is not None and e["pct_left"] < FLOOR_PCT  # noqa: E731
+    if not under(new):
+        new.pop("skip_since", None)
+    else:
+        since = _stamp(old.get("skip_since")) or _stamp(old.get("updated_at")) if under(old) else None
+        new["skip_since"] = _iso_at(min(since, _stamp(new.get("updated_at")) or since)) if since else new.get("updated_at")
+
+
+def _merged(now: float, path=None, state_dir=None) -> dict:
+    """The file's entries (kept as written), a lane replaced by a status-line reading when that is newer."""
+    raw: dict = {}
+    try:
+        data = json.loads(Path(path or PACING_FILE).read_text())
+        raw = data if isinstance(data, dict) else {}
+    except Exception:  # noqa: BLE001 — a missing or corrupt file is "no data", never an error
+        pass
+    for provider, q in (read(state_dir, now) if state_dir is not None else read()).items():
+        wk, at = _num(q.get("weekly")), _num(q.get("weekly_reset_at"))
+        if wk is None or at is None:
+            continue
+        seen = now - q["age_s"]
+        for lane in LANE_OF_STATUS_CACHE.get(provider, ()):
+            prev = raw.get(lane)
+            old = _stamp(prev.get("updated_at")) if isinstance(prev, dict) else None
+            if old is None or seen > old:
+                raw[lane] = {"pct_left": round(100 - wk, 1), "resets_at": _iso_at(at), "period_days": 7,
+                             "updated_at": _iso_at(seen), "source": "statusline-cache"}
+                _carry_skip(prev, raw[lane])
+    for lane, e in raw.items():
+        if isinstance(e, dict):
+            _carry_skip(e, e)  # a file entry under the floor gets its skip_since persisted by the next check()
+    return raw
+
+
+def load_pacing(now: float | None = None, path=None, state_dir=None) -> tuple[dict, dict]:
+    """(entries, why_missing) by lane, never raises. The file is the base; a status-line cache
+    (read() above) replaces a lane's entry when its reading is newer, so Claude, Antigravity and
+    Grok fill themselves wherever a poller runs and an outside writer covers the rest."""
+    now = time.time() if now is None else now
+    entries, why = {}, {}
+    for lane, r in _merged(now, path, state_dir).items():
+        e, bad = _entry(r, now)
+        if e:
+            entries[lane] = e
+        else:
+            why[lane] = bad
+    return entries, why
+
+
+def pace_of(e: dict, now: float) -> float:
+    """Share of the period still ahead, 0-100: days_left / period_days * 100."""
+    return max(0.0, min(100.0, (e["resets_at"] - now) / 86400 / e["period_days"] * 100))
+
+
+def state_of(e: dict, now: float, floor: float | None = None) -> str:
+    """skip (below the floor) | ahead (burning faster than the days left allow) | ok."""
+    floor = FLOOR_PCT if floor is None else floor
+    return "skip" if e["pct_left"] < floor else "ahead" if e["pct_left"] < pace_of(e, now) else "ok"
+
+
+def pace_order(slots, entries: dict, now: float, floor: float | None = None, eligible=None):
+    """Pure. Returns (new_slots, info). A lane ahead of pace goes to the end of the order (the furthest over pace last); a lane below
+    the floor is dropped, unless nothing eligible would be left (then it stays and info['only_lane'] names it).
+    Lanes with no entry keep their place (info['missing']). info['lanes'] has pct_left, pace and state per lane."""
+    saved = list(slots)
+    info = {"lanes": {}, "missing": [], "skipped": [], "only_lane": [], "notes": []}
+    try:
+        for lane in sorted({lane_of(s.model) for s in saved} - {None}):
+            e = entries.get(lane)
+            if e is None:
+                info["missing"].append(lane)
+                continue
+            info["lanes"][lane] = {"pct_left": e["pct_left"], "pace": round(pace_of(e, now), 1), "state": state_of(e, now, floor)}
+        skip = {lane for lane, v in info["lanes"].items() if v["state"] == "skip"}
+        left = [s for s in saved if lane_of(s.model) not in skip]
+        if skip and not any(eligible is None or eligible(s) for s in left):
+            info["only_lane"], left, skip = sorted(skip), saved, set()
+        info["skipped"] = sorted(skip)
+        ahead = {lane for lane, v in info["lanes"].items() if v["state"] == "ahead"}
+        # Demoted lanes go last, the one furthest over pace at the very end.
+        first = {lane: next(i for i, s in enumerate(left) if lane_of(s.model) == lane) for lane in ahead}
+        by_overshoot = sorted(ahead, key=lambda lane: (info["lanes"][lane]["pace"] - info["lanes"][lane]["pct_left"], first[lane]))
+        out = [s for s in left if lane_of(s.model) not in ahead] + [s for lane in by_overshoot for s in left if lane_of(s.model) == lane]
+        for lane, v in info["lanes"].items():
+            if lane in skip:
+                info["notes"].append(f"{lane} skipped: {v['pct_left']:g}% left is under the {FLOOR_PCT if floor is None else floor:g}% floor")
+            elif lane in info["only_lane"]:
+                info["notes"].append(f"{lane} only lane left, used anyway: {v['pct_left']:g}% left")
+            elif lane in ahead:
+                info["notes"].append(f"{lane} moved last: {v['pct_left']:g}% left, pace {v['pace']:g}%")
+        return out, info
+    except Exception:  # noqa: BLE001 — pacing must never raise
+        log.exception("pacing failed; order unchanged")
+        return saved, {"lanes": {}, "missing": [], "skipped": [], "only_lane": [], "notes": []}
+
+
+def warn_once(key: str, msg: str) -> None:
+    """One warning per process per key: the MCP server is long-lived, a warning per call would flood the log."""
+    if key not in _warned:
+        _warned.add(key)
+        log.warning(msg)
+
+
+def check(now: float | None = None, path=None, state_dir=None, log_path=None, heartbeat_dir=None, write=True) -> list:
+    """The guard. Writes the merged entries back to the quota file (so a status-line reading refreshes
+    its lane), then returns the problems: an entry older than PACING_STALE_H, or a lane under the floor
+    that a delegation since the reading still used without being its only lane. Also writes the
+    ops-heartbeat file (status ok | fail) that feed-sla judges. Never raises."""
+    now = time.time() if now is None else now
+    path = Path(path or PACING_FILE)
+    problems: list = []
+    try:
+        raw = _merged(now, path, state_dir)
+        if write and raw:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".")
+            with os.fdopen(fd, "w") as fh:
+                fh.write(json.dumps(raw, indent=2) + "\n")
+            os.replace(tmp, path)
+        if not raw:
+            problems.append(f"no quota entries (file {path} missing or empty)")
+        for lane, r in raw.items():
+            upd = _stamp(r.get("updated_at")) if isinstance(r, dict) else None
+            if upd is None or now - upd > PACING_STALE_H * 3600:
+                problems.append(f"{lane}: entry older than {PACING_STALE_H:g} h or has no updated_at")
+        skipped = {}
+        for lane, r in raw.items():
+            e, _ = _entry(r, now)
+            if e and state_of(e, now) == "skip":
+                skipped[lane] = e["skip_since"]
+        if skipped:
+            for line in Path(log_path or _default_log()).read_text().splitlines()[-5000:]:
+                try:
+                    rec = json.loads(line)
+                    lane, ts = lane_of(rec.get("model") or ""), _stamp(rec.get("ts"))
+                except Exception:  # noqa: BLE001 — one bad line must not hide the rest
+                    continue
+                only = ((rec.get("pacing") or {}).get("only_lane") or []) if isinstance(rec, dict) else []
+                if lane in skipped and ts and ts > skipped[lane] and lane not in only:
+                    problems.append(f"{lane}: skipped (under {FLOOR_PCT:g}% left) but still used at {rec['ts']} by {rec.get('role')}")
+                    break
+    except FileNotFoundError:
+        pass  # no delegation log yet: nothing was used
+    except Exception as e:  # noqa: BLE001
+        problems.append(f"check failed: {type(e).__name__}")
+    try:
+        hb = Path(heartbeat_dir or HEARTBEAT_DIR)
+        hb.mkdir(parents=True, exist_ok=True)
+        (hb / "brain-router-quota.json").write_text(json.dumps({
+            "job": "brain-router-quota", "status": "fail" if problems else "ok",
+            "note": "; ".join(problems) or "every quota entry is fresh; no skipped provider in use",
+            "ts": datetime.fromtimestamp(now, timezone.utc).isoformat()}))
+    except OSError:
+        problems.append("heartbeat not written")
+    return problems
+
+
+def _default_log() -> Path:
+    return Path.home() / ".local" / "state" / "brain-router-delegations.jsonl"

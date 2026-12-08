@@ -31,7 +31,7 @@ except ImportError:
 
 from . import backends, jev, ping, quota
 from .backends import BackendError  # base of the whole error family (router's subclass it)
-from .config import ROLE_ALIASES, ROLES, TOOLS_MODES, Config, ConfigError, below_floor, render_roles, slot_level
+from .config import DEFAULT_ROLES, ROLE_ALIASES, ROLES, TOOLS_MODES, Config, ConfigError, below_floor, render_roles, slot_level
 from .policy import deadline_seconds, resolve_class, with_preamble
 from .router import (
     BackendUnavailableError,
@@ -40,7 +40,9 @@ from .router import (
     Provider,
     Role,
     default_mode_for_role,
+    _same_brain,
     orchestrator_provider,
+    provider_for_model,
     resolve_role,
     route,
     route_assignment,
@@ -196,6 +198,7 @@ def _log_delegation(response: dict[str, Any], prompt_len: int, spool_id: str | N
             "bench_run_id": os.getenv("BRAIN_ROUTER_BENCH_RUN_ID") or None,
             "spool_id": spool_id,  # JEV-SHADOW: row id in the decide spool; the text lives only there
             "route_reason": response.get("reason"),  # ROUTER: why this backend (deck pick or fallback)
+            "pacing": response.get("pacing"),  # lanes pacing skipped / kept as the only lane; the quota guard reads it
         }
         _DELEGATION_LOG.parent.mkdir(parents=True, exist_ok=True)
         with _DELEGATION_LOG.open("a", encoding="utf-8") as fh:
@@ -469,8 +472,11 @@ async def _delegate_impl(
         return complete(response)
 
 
-def _quota_ordered(config: Config, role: str) -> tuple[str | None, Config]:
-    """(note, config) with `role`'s candidates in quota order; unchanged when quota says nothing."""
+def _quota_ordered(config: Config, role: str, orchestrator: str | None = None,
+                   pace_out: dict | None = None) -> tuple[str | None, Config]:
+    """(note, config) with `role`'s candidates in quota order; unchanged when quota says nothing.
+    Then pacing (quota.pace_order): a lane ahead of pace goes last, a lane under the floor is
+    dropped unless it is the only eligible lane. `pace_out`, if given, receives the pacing info."""
     name = ROLE_ALIASES.get(role, role)
     try:
         ids = list((config.roles or {}).get(role) or (config.roles or {}).get(name) or [])
@@ -478,7 +484,20 @@ def _quota_ordered(config: Config, role: str) -> tuple[str | None, Config]:
         if sorted(ids) != sorted(s.id for s in ROLES[name].slots):
             return None, config  # a table that is not the repo's: leave it alone
         slots = [by_id[i] for i in ids]
-        new, note = quota.reorder(slots, quota.read(), name, time.time())
+        now = time.time()
+        new, note = quota.reorder(slots, quota.read(), name, now)
+        entries, why = quota.load_pacing(now)
+        owner = orchestrator_provider(orchestrator) if name == "adversary" and orchestrator else None
+        new, info = quota.pace_order(new, entries, now, eligible=(
+            None if owner is None else lambda s: not _same_brain(s.id, provider_for_model(s.id), owner)))
+        for lane in info["missing"]:
+            quota.warn_once(f"missing:{lane}", f"quota pacing: no usable {lane} entry ({why.get(lane) or 'absent'}); "
+                            f"order unchanged for {lane} (fail open)")
+        for lane in info["only_lane"]:
+            logger.warning("quota pacing: %s is under the floor but the only lane left for %s; using it", lane, role)
+        if pace_out is not None:
+            pace_out.update(skipped=info["skipped"], only_lane=info["only_lane"])
+        note = "; ".join(n for n in (note, *info["notes"]) if n) or None
         if not note:
             return None, config
         roles = dict(config.roles) | {role: [s.id for s in new]}
@@ -518,10 +537,13 @@ async def _delegate_role_impl(
     caller = _read_caller()
 
     quota_note: str | None = None  # set once, below, when quota changed the order
+    pacing: dict[str, Any] = {}    # lanes pacing dropped, or kept because they were the only lane left
 
     def complete(response: dict[str, Any]) -> dict[str, Any]:
         if quota_note:
             response.setdefault("quota_note", quota_note)
+        if pacing.get("skipped") or pacing.get("only_lane"):
+            response.setdefault("pacing", pacing)
         response.setdefault("caller", caller)
         response.setdefault("elapsed_ms", round((time.perf_counter() - started) * 1000))
         _log_delegation(response, len(prompt))
@@ -554,7 +576,7 @@ async def _delegate_role_impl(
         # Quota order (legacy walk only; the deck path keeps its own gate). Read once per call;
         # the walk below, has_next and every resolve_role see the reordered table.
         if getattr(config, "routing_mode", "legacy") != "deck":
-            quota_note, config = _quota_ordered(config, role_enum.value)
+            quota_note, config = _quota_ordered(config, role_enum.value, orchestrator, pacing)
 
         # Public role delegation is agentic-only. Chat/text mode caused workers
         # to return prose while the orchestrator redid every file/tool action.
@@ -1391,6 +1413,11 @@ def main():
     # reachable from the shell: `mcp-brain-router delegate --role simple --prompt-file f`.
     sub = parser.add_subparsers(dest="cmd")
     sub.add_parser("roles", help="print the roles table as JSON")
+    pc = sub.add_parser("pace", help="quota pacing: dry-run the order per role with today's quota, no call made; "
+                                     "--check syncs the quota file, writes the ops heartbeat, exit 1 when red")
+    pc.add_argument("--role", action="append", choices=[*ROLES, *ROLE_ALIASES], help="repeatable; default: every role")
+    pc.add_argument("--orchestrator", default="apple", choices=["claude", "grok", "antigravity", "apple"])
+    pc.add_argument("--check", action="store_true")
     d = sub.add_parser("delegate", help="run one role and print the result as JSON; "
                                         "exit 0 on an answer, 1 otherwise")
     d.add_argument("--role", required=True, choices=[*ROLES, *ROLE_ALIASES])
@@ -1455,6 +1482,28 @@ def main():
         return
     if args.cmd == "roles":
         print(json.dumps(_roles_data(), indent=2))
+        return
+    if args.cmd == "pace":
+        if args.check:
+            problems = quota.check(log_path=_DELEGATION_LOG)
+            print("RED: " + "; ".join(problems) if problems else "GREEN: every quota entry is fresh; no skipped provider in use")
+            sys.exit(1 if problems else 0)
+        now = time.time()
+        entries, why = quota.load_pacing(now)
+        print(f"quota pacing at {datetime.fromtimestamp(now, timezone.utc).isoformat(timespec='seconds')} "
+              f"(floor {quota.FLOOR_PCT:g}%, file {quota.PACING_FILE})")
+        for lane, e in sorted(entries.items()):
+            print(f"  {lane:<10} {e['pct_left']:>5g}% left  pace {quota.pace_of(e, now):>5.1f}%  "
+                  f"resets {quota._iso_at(e['resets_at'])}  {quota.state_of(e, now)}"
+                  + ("" if lane in quota.LANES else "  (no router model)"))
+        for lane, bad in sorted(why.items()):
+            print(f"  {lane:<10} no usable entry: {bad}")
+        base = Config(roles={r: list(o) for r, o in DEFAULT_ROLES.items()})
+        for role in args.role or list(ROLES):
+            out: dict = {}
+            note, cfg = _quota_ordered(base, role, args.orchestrator, out)
+            print(f"{role}: {' > '.join(cfg.roles[role])}")
+            print(f"  {note or 'unchanged'}" + (f"  [skipped {out['skipped']}]" if out.get("skipped") else ""))
         return
     if args.cmd == "delegate":
         import asyncio
