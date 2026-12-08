@@ -130,19 +130,36 @@ def test_unusable_entries_count_as_missing(tmp_path):
     f = tmp_path / "q.json"
     f.write_text(json.dumps({
         "grok": raw(22, 3.14),                                        # fine
-        "claude": {**raw(50, 3), "updated_at": quota._iso_at(NOW - 25 * 3600)},   # older than 24 h
+        "claude": {**raw(50, 3), "updated_at": quota._iso_at(NOW - 72 * 3600)},   # 3 days old: still routes until the reset
         "gemini": raw(50, -1),                                         # resets_at has passed
         "agy": {**raw(50, 3), "resets_at": "2026-12-11T10:58:00"},     # no offset
         "local": {**raw(50, 3), "pct_left": 140},                      # out of range
         "claude-api": raw(19.1, 23, 31),                               # a lane no model uses
     }))
     entries, why = quota.load_pacing(NOW, path=f, state_dir=tmp_path / "none")
-    assert sorted(entries) == ["claude-api", "grok"]
-    assert "older than 24" in why["claude"] and "has passed" in why["gemini"]
+    assert sorted(entries) == ["claude", "claude-api", "grok"]
+    assert "claude" not in why and "has passed" in why["gemini"]
     assert "offset" in why["agy"] and "0 to 100" in why["local"]
     assert quota.load_pacing(NOW, path=tmp_path / "absent.json", state_dir=tmp_path / "none") == ({}, {})
     f.write_text("not json")
     assert quota.load_pacing(NOW, path=f, state_dir=tmp_path / "none") == ({}, {})
+
+
+def test_an_old_entry_keeps_demoting_until_its_reset():
+    # grok's poller stopped on 7 Dec: the 25 h old reading (22% left, 3.1 days to go) still demotes it
+    old = E(22, 3.14, age_h=25)
+    new, info = order("explorer", {"grok": old})
+    assert new == ["claude-haiku-5-5", "gemini-4-hydrogen", "grok-4.7"] and info["lanes"]["grok"]["state"] == "ahead"
+    # ...and the guard, not the router, turns red on its age
+    assert _check_age(old)
+
+
+def _check_age(entry):
+    import tempfile, pathlib
+    d = pathlib.Path(tempfile.mkdtemp())
+    f = d / "q.json"
+    f.write_text(json.dumps({"grok": {**raw(22, 3.14), "updated_at": quota._iso_at(entry["updated_at"])}}))
+    return quota.check(NOW, path=f, state_dir=d / "none", log_path=d / "none", heartbeat_dir=d / "hb")
 
 
 def test_status_line_reading_replaces_only_an_older_entry(tmp_path):
@@ -244,3 +261,23 @@ def test_guard_writes_status_line_readings_back_to_the_file(tmp_path):
     saved = json.loads(f.read_text())
     assert saved["claude"]["pct_left"] == 89 and saved["claude"]["source"] == "statusline-cache"
     assert saved["claude-api"]["pct_left"] == 19.1   # an outside writer's entry is kept as written
+
+
+def test_guard_looks_back_to_when_the_lane_first_went_under_the_floor(tmp_path):
+    import os
+    # the status-line reading is 1 minute old and under the floor; the file knew grok was under it 2 h ago
+    (tmp_path / ".grok-quota.cache").write_text(json.dumps({"weekly": {"config": {
+        "creditUsagePercent": 95.0, "currentPeriod": {"end": quota._iso_at(NOW + 3 * DAY)}}}}))
+    os.utime(tmp_path / ".grok-quota.cache", (NOW - 60, NOW - 60))
+    f, log = tmp_path / "q.json", tmp_path / "log.jsonl"
+    f.write_text(json.dumps({"grok": raw(4, 3, age_h=2)}))
+    used = {"ts": quota._iso_at(NOW - 1800), "role": "explorer", "model": "grok-4.7"}   # 30 min ago, before the reading
+    log.write_text(json.dumps(used) + "\n")
+    problems = quota.check(NOW, path=f, state_dir=tmp_path, log_path=log, heartbeat_dir=tmp_path / "hb")
+    assert len(problems) == 1 and "grok: skipped" in problems[0]
+    saved = json.loads(f.read_text())["grok"]
+    assert saved["pct_left"] == 5 and saved["skip_since"] == quota._iso_at(NOW - 2 * 3600)
+    # a lane that climbed back over the floor forgets it
+    f.write_text(json.dumps({"grok": {**raw(60, 3), "skip_since": quota._iso_at(NOW - 7200)}}))
+    assert quota.check(NOW, path=f, state_dir=tmp_path / "none", log_path=log, heartbeat_dir=tmp_path / "hb") == []
+    assert "skip_since" not in json.loads(f.read_text())["grok"]

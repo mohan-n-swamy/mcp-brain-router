@@ -23,7 +23,7 @@ flowchart LR
 
 1. **Configuration Boundary:** Startup validates `.env` variables and declarative config schemas before accepting traffic or running scheduled jobs.
 2. **Adapter Boundary:** External services (databases, chat channels, HRMS, warehouses, or LLM providers) sit behind explicit adapter modules so failures stay isolated and testable with local mocks.
-3. **Quota pacing:** each provider lane (claude, gemini, agy, grok, local) carries `pct_left`, `resets_at` and `period_days` in one quota file. A lane burning faster than the days left allow (`pct_left` below `days_left / period_days * 100`) goes to the end of every role's order; under the 15% floor it is skipped unless it is the only eligible lane. A lane with no usable entry keeps its place and is logged. `mcp-brain-router pace --check` is the guard that feed-sla watches.
+3. **Quota pacing:** each provider lane (claude, gemini, agy, grok, local) carries `pct_left`, `resets_at` and `period_days` in one quota file. A lane burning faster than the days left allow (`pct_left` below `days_left / period_days * 100`) goes to the end of every role's order; under the 15% floor it is skipped unless it is the only eligible lane. A lane with no usable entry (missing, malformed, past its reset) keeps its place and is logged; an old but valid entry keeps routing and turns the guard red after 24 h. `mcp-brain-router pace --check` is the guard that feed-sla watches.
 4. **Observability and Audit:** State transitions and job executions emit structured logs and deterministic status records rather than mutating state silently.
 
 ## 4. Scaling Notes

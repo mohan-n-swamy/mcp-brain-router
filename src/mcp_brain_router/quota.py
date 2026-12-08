@@ -251,7 +251,8 @@ def reorder(slots, quota: dict, role: str, now: float):
 # {"grok": {"pct_left": 22, "resets_at": "<ISO with offset>", "period_days": 7, "updated_at": "<ISO with offset>"}}
 # Lanes are the keys an outside writer (the EA) updates: claude, gemini, agy, grok, local. Extra keys
 # (claude-api: the org's API spend, no router model) are kept and never routed. Fail open: a lane with no
-# usable entry keeps the order it had, and says so in the log.
+# usable entry keeps the order it had, and says so in the log. An entry older than 24 h still routes until
+# its resets_at passes (the guard goes red instead); one that has passed or is malformed is missing data.
 LANES = ("claude", "gemini", "agy", "grok", "local")
 LANE_OF_STATUS_CACHE = {"anthropic": ("claude",), "antigravity": ("agy", "gemini"), "grok": ("grok",)}
 _LANE_PREFIX = (("agy-claude-", "agy"), ("gemini", "gemini"), ("claude", "claude"), ("grok", "grok"),
@@ -277,8 +278,10 @@ def _iso_at(ts: float) -> str:
     return datetime.fromtimestamp(ts, timezone.utc).isoformat(timespec="seconds")
 
 
-def _entry(raw, now: float, stale_h: float):
-    """(entry | None, why-not). entry = pct_left, resets_at (epoch), period_days, updated_at (epoch)."""
+def _entry(raw, now: float, stale_h: float | None = None):
+    """(entry | None, why-not). entry = pct_left, resets_at (epoch), period_days, updated_at (epoch), skip_since.
+    stale_h=None: age is not judged (routing keeps an old reading until the period resets, since pct_left only
+    falls inside a period, so it can under-demote but never wrongly demote; the guard judges age)."""
     if not isinstance(raw, dict):
         return None, "not an object"
     pct, period = _num(raw.get("pct_left")), _num(raw.get("period_days"))
@@ -293,9 +296,22 @@ def _entry(raw, now: float, stale_h: float):
         return None, "resets_at has passed (the reading is from before the reset)"
     if upd is None:
         return None, "updated_at is not an ISO time with an offset"
-    if now - upd > stale_h * 3600:
+    if stale_h is not None and now - upd > stale_h * 3600:
         return None, f"older than {stale_h:g} h"
-    return {"pct_left": pct, "resets_at": reset, "period_days": period, "updated_at": upd}, None
+    since = _stamp(raw.get("skip_since"))
+    return {"pct_left": pct, "resets_at": reset, "period_days": period, "updated_at": upd,
+            "skip_since": min(upd, since) if since is not None else upd}, None
+
+
+def _carry_skip(old, new: dict) -> None:
+    """skip_since = when a lane first read under the floor; kept while it stays there, so a status-line
+    reading that moves updated_at forward does not shrink the window the guard looks back over."""
+    under = lambda e: isinstance(e, dict) and _num(e.get("pct_left")) is not None and e["pct_left"] < FLOOR_PCT  # noqa: E731
+    if not under(new):
+        new.pop("skip_since", None)
+    else:
+        since = _stamp(old.get("skip_since")) or _stamp(old.get("updated_at")) if under(old) else None
+        new["skip_since"] = _iso_at(min(since, _stamp(new.get("updated_at")) or since)) if since else new.get("updated_at")
 
 
 def _merged(now: float, path=None, state_dir=None) -> dict:
@@ -312,10 +328,15 @@ def _merged(now: float, path=None, state_dir=None) -> dict:
             continue
         seen = now - q["age_s"]
         for lane in LANE_OF_STATUS_CACHE.get(provider, ()):
-            old = _stamp(raw[lane].get("updated_at")) if isinstance(raw.get(lane), dict) else None
+            prev = raw.get(lane)
+            old = _stamp(prev.get("updated_at")) if isinstance(prev, dict) else None
             if old is None or seen > old:
                 raw[lane] = {"pct_left": round(100 - wk, 1), "resets_at": _iso_at(at), "period_days": 7,
                              "updated_at": _iso_at(seen), "source": "statusline-cache"}
+                _carry_skip(prev, raw[lane])
+    for lane, e in raw.items():
+        if isinstance(e, dict):
+            _carry_skip(e, e)  # a file entry under the floor gets its skip_since persisted by the next check()
     return raw
 
 
@@ -326,7 +347,7 @@ def load_pacing(now: float | None = None, path=None, state_dir=None) -> tuple[di
     now = time.time() if now is None else now
     entries, why = {}, {}
     for lane, r in _merged(now, path, state_dir).items():
-        e, bad = _entry(r, now, PACING_STALE_H)
+        e, bad = _entry(r, now)
         if e:
             entries[lane] = e
         else:
@@ -412,9 +433,9 @@ def check(now: float | None = None, path=None, state_dir=None, log_path=None, he
                 problems.append(f"{lane}: entry older than {PACING_STALE_H:g} h or has no updated_at")
         skipped = {}
         for lane, r in raw.items():
-            e, _ = _entry(r, now, PACING_STALE_H)
+            e, _ = _entry(r, now)
             if e and state_of(e, now) == "skip":
-                skipped[lane] = e["updated_at"]
+                skipped[lane] = e["skip_since"]
         if skipped:
             for line in Path(log_path or _default_log()).read_text().splitlines()[-5000:]:
                 try:
