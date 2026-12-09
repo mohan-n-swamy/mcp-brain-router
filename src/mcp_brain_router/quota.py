@@ -95,8 +95,7 @@ def read(state_dir=None, now: float | None = None, stale_s: float | None = None)
     """{provider: {five_hour, weekly, weekly_reset_s, weekly_reset_at, age_s}}; a provider whose
     file is missing, unreadable, malformed or stale has no entry. A bucket whose reset time has
     passed is dropped (its percent is from before the reset).
-    For anthropic, considers both Personal (.anthropic-quota.cache) and Orange (.anthropic-quota.oh.cache)
-    when fresh, returning the healthier pool so anthropic is only marked hot when BOTH pools are hot."""
+    Anthropic is judged on the personal pool only (Orange login retired 2026-12-09)."""
     now = time.time() if now is None else now
     stale_s = STALE_S if stale_s is None else stale_s
     try:
@@ -109,10 +108,6 @@ def read(state_dir=None, now: float | None = None, stale_s: float | None = None)
         primary = _read_one(base / name, parse, now, stale_s)
         if primary is not None:
             candidates.append(primary)
-        if provider == "anthropic":
-            oh = _read_one(base / ".anthropic-quota.oh.cache", parse, now, stale_s)
-            if oh is not None:
-                candidates.append(oh)
         if not candidates:
             continue
         out[provider] = min(candidates, key=lambda q: _pool_rank(q, now))
