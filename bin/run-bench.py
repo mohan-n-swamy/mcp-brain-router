@@ -312,7 +312,8 @@ def run_native(fixture: dict, cwd: str) -> dict:
     t0 = time.perf_counter()
     try:
         prompt = build_prompt(fixture, cwd)   # may raise Refused: that is a STOP, see below
-        p = subprocess.run(
+        from mcp_brain_router.procgroup import run as run_provider
+        p = run_provider(
             ["claude", "-p", prompt, "--output-format", "json"],
             capture_output=True, text=True, cwd=cwd, timeout=900,
         )
@@ -1248,4 +1249,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    from mcp_brain_router.procgroup import install_signal_cleanup
+    install_signal_cleanup()
     sys.exit(main())

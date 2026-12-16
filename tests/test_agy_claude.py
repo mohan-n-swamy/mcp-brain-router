@@ -26,7 +26,7 @@ def test_slot_id_carries_level_suffix():
 
 def test_prefix_is_stripped_before_agy_sees_it():
     proc = MagicMock(returncode=0, stdout=json.dumps(OK), stderr="")
-    with patch("mcp_brain_router.backends.subprocess.run", return_value=proc) as m:
+    with patch("mcp_brain_router.backends._run_provider", return_value=proc) as m:
         out = call_antigravity("hi", "agy-claude-sonnet-5-5-high")
     argv = m.call_args.args[0]
     assert argv[argv.index("--model") + 1] == "claude-sonnet-5-5-high"
@@ -35,7 +35,7 @@ def test_prefix_is_stripped_before_agy_sees_it():
 
 @pytest.mark.parametrize("model", ["agy-gpt-oss-120b", "agy-", "agy-claude", "agy-claude-x;rm"])
 def test_other_agy_ids_are_refused(model):
-    with patch("mcp_brain_router.backends.subprocess.run") as m, pytest.raises(BackendError) as e:
+    with patch("mcp_brain_router.backends._run_provider") as m, pytest.raises(BackendError) as e:
         call_antigravity("hi", model)
     assert e.value.failure_kind == "validation_error"
     m.assert_not_called()

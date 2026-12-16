@@ -29,7 +29,7 @@ except ImportError:
 
     _USE_FASTMCP = False
 
-from . import backends, jev, ping, quota
+from . import backends, jev, ping, procgroup, quota
 from .backends import BackendError  # base of the whole error family (router's subclass it)
 from .config import ROLE_ALIASES, ROLES, TOOLS_MODES, Config, ConfigError, below_floor, render_roles, slot_level
 from .policy import deadline_seconds, resolve_class, with_preamble
@@ -1421,6 +1421,7 @@ def main():
     st.add_argument("--wait", action="store_true", help="poll until done or error")
     sub.add_parser("_run-job").add_argument("job_id")
     args = parser.parse_args()
+    procgroup.install_signal_cleanup(sigint=args.cmd is not None)
     if args.cmd == "_run-job":
         _run_job_blocking(args.job_id, json.loads(sys.stdin.read()))
         return

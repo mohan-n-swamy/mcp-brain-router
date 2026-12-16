@@ -25,7 +25,7 @@ def _proc(stdout="", returncode=0, stderr=""):
 
 
 def _run(proc):
-    with patch("mcp_brain_router.backends.subprocess.run", return_value=proc) as m:
+    with patch("mcp_brain_router.backends._run_provider", return_value=proc) as m:
         out = call_antigravity("hi", "gemini-4-hydrogen-low")
     return out, m.call_args
 
@@ -36,7 +36,7 @@ def _run(proc):
                                    "gpt-oss-20b", "gpt-6.1-sol", "", "gemini", "x gemini-4",
                                    "gemini-4 --effort low", "gemini-4;rm"])
 def test_only_gemini_ids_run(model):
-    with patch("mcp_brain_router.backends.subprocess.run") as m, pytest.raises(BackendError) as e:
+    with patch("mcp_brain_router.backends._run_provider") as m, pytest.raises(BackendError) as e:
         call_antigravity("hi", model)
     assert e.value.failure_kind == "validation_error"
     m.assert_not_called()
@@ -77,7 +77,7 @@ def test_workdir_holds_a_deny_all_tool_hook():
         seen["plugins_text"] = open(os.path.join(kw["cwd"], ".agents", "plugins.json")).read()
         return _proc(json.dumps(OK))
 
-    with patch("mcp_brain_router.backends.subprocess.run", side_effect=fake):
+    with patch("mcp_brain_router.backends._run_provider", side_effect=fake):
         call_antigravity("hi", "gemini-4-hydrogen-low")
     group = seen["hooks"]["brain-router-tools-off"]["PreToolUse"][0]
     assert group["matcher"] == "*"
@@ -89,7 +89,7 @@ def test_workdir_holds_a_deny_all_tool_hook():
 # ---- failure mapping --------------------------------------------------------
 
 def test_missing_binary_is_a_configuration_error():
-    with patch("mcp_brain_router.backends.subprocess.run", side_effect=FileNotFoundError):
+    with patch("mcp_brain_router.backends._run_provider", side_effect=FileNotFoundError):
         with pytest.raises(BackendError) as e:
             call_antigravity("hi", "gemini-4-hydrogen-low")
     assert e.value.failure_kind == "configuration_error"
@@ -98,7 +98,7 @@ def test_missing_binary_is_a_configuration_error():
 def test_print_timeout_is_transient():
     err = 'AGY_ERROR: {"status":"DEADLINE_EXCEEDED","reason":"print_timeout"}'
     bad = {"status": "ERROR", "response": "", "error": "print timeout after 1s"}
-    with patch("mcp_brain_router.backends.subprocess.run",
+    with patch("mcp_brain_router.backends._run_provider",
                return_value=_proc(json.dumps(bad), 3, err)):
         with pytest.raises(BackendTransientError) as e:
             call_antigravity("hi", "gemini-4-hydrogen-low")
@@ -107,20 +107,20 @@ def test_print_timeout_is_transient():
 
 def test_print_timeout_named_only_in_stdout_is_transient():
     out = json.dumps({"status": "ERROR", "response": "", "finished_reason": "print_timeout"})
-    with patch("mcp_brain_router.backends.subprocess.run", return_value=_proc(out, 3, "")):
+    with patch("mcp_brain_router.backends._run_provider", return_value=_proc(out, 3, "")):
         with pytest.raises(BackendTransientError):
             call_antigravity("hi", "gemini-4-hydrogen-low")
 
 
 def test_print_timeout_with_exit_zero_is_transient():
     out = json.dumps({"status": "ERROR", "response": "", "finished_reason": "print_timeout"})
-    with patch("mcp_brain_router.backends.subprocess.run", return_value=_proc(out, 0, "")):
+    with patch("mcp_brain_router.backends._run_provider", return_value=_proc(out, 0, "")):
         with pytest.raises(BackendTransientError):
             call_antigravity("hi", "gemini-4-hydrogen-low")
 
 
 def test_subprocess_timeout_is_transient():
-    with patch("mcp_brain_router.backends.subprocess.run",
+    with patch("mcp_brain_router.backends._run_provider",
                side_effect=subprocess.TimeoutExpired("agy", 1)):
         with pytest.raises(BackendTransientError):
             call_antigravity("hi", "gemini-4-hydrogen-low")
@@ -129,7 +129,7 @@ def test_subprocess_timeout_is_transient():
 @pytest.mark.parametrize("text", ["Out of credits", "RESOURCE_EXHAUSTED: quota"])
 def test_quota_text_is_quota(text):
     bad = {"status": "ERROR", "response": "", "error": text}
-    with patch("mcp_brain_router.backends.subprocess.run",
+    with patch("mcp_brain_router.backends._run_provider",
                return_value=_proc(json.dumps(bad), 1, text)):
         with pytest.raises(BackendQuotaError):
             call_antigravity("hi", "gemini-4-hydrogen-low")

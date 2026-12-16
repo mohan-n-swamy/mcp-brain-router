@@ -189,7 +189,7 @@ def test_every_cli_spawn_closes_stdin():
     """Live 2026-09-02 failure text: 'no stdin data received in 3s … redirect
     stdin explicitly: < /dev/null' — the child inherited the MCP stdio pipe."""
     src = inspect.getsource(backends)
-    calls = src.count("result = subprocess.run(")
+    calls = src.count("result = _run_provider(")
     # codex, grok, antigravity, the Claude worker and apple-fm: the non-Claude
     # agentic workers left with tools-off (lean-rig §6).
     assert calls == 5, calls
@@ -211,7 +211,7 @@ def test_every_cli_spawn_closes_stdin():
         (backends.call_fm, ("p", "mini")),
     )
     for fn, args in cases:
-        with patch("mcp_brain_router.backends.subprocess.run") as mrun, patch(
+        with patch("mcp_brain_router.backends._run_provider") as mrun, patch(
             "mcp_brain_router.backends._resolve_agentic_cwd", return_value="/tmp"
         ):
             mrun.return_value = MagicMock(returncode=0, stdout="ok", stderr="")

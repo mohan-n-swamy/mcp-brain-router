@@ -176,7 +176,7 @@ def test_claude_worker_gets_deny_rules(tmp_path, monkeypatch):
         seen["argv"], seen["env"] = list(argv), kw["env"]
         return subprocess.CompletedProcess(argv, 0, '{"result": "ok", "usage": {}}', "")
 
-    monkeypatch.setattr(backends.subprocess, "run", fake_run)
+    monkeypatch.setattr(backends, "_run_provider", fake_run)
     try:
         backends.call_anthropic_agentic("p", "claude-sonnet-5", cwd=str(tmp_path), tools="write")
     except Exception:

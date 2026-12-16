@@ -63,7 +63,7 @@ class TestKimiRefusedToolsOff:
             )
 
     def test_call_kimi_refuses_before_any_spawn(self):
-        with patch("mcp_brain_router.backends.subprocess.run") as mrun:
+        with patch("mcp_brain_router.backends._run_provider") as mrun:
             with pytest.raises(BackendError) as exc:
                 backends.call_kimi("p", "kimi")
         mrun.assert_not_called()
@@ -73,7 +73,7 @@ class TestKimiRefusedToolsOff:
     @pytest.mark.asyncio
     async def test_enabled_kimi_is_still_refused_so_the_walk_advances(self):
         assignment = resolve_role(Role.WORKER, "opus", _kimi_config())
-        with patch("mcp_brain_router.backends.subprocess.run") as mrun:
+        with patch("mcp_brain_router.backends._run_provider") as mrun:
             with pytest.raises(BackendError) as exc:
                 await route_assignment(
                     assignment, "p", _kimi_config(), mode="agentic", cwd="/tmp"

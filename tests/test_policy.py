@@ -609,7 +609,7 @@ def test_gpt_oss_serves_simple_only():
 # ── Grok: tools-off, final message only ─────────────────────────────────────
 
 def _grok(stdout, returncode=0, stderr=""):
-    run = patch.object(backends.subprocess, "run", return_value=_proc(stdout, returncode, stderr))
+    run = patch.object(backends, "_run_provider", return_value=_proc(stdout, returncode, stderr))
     home = patch.object(backends, "_ensure_grok_lean_home", return_value="/nonexistent-grok-home")
     return run, home
 
@@ -644,7 +644,7 @@ def test_grok_joined_narration_never_returns():
 # ── Codex: tools-off, stdin closed ──────────────────────────────────────────
 
 def test_codex_prompt_on_stdin_tools_off():
-    with patch.object(backends.subprocess, "run", return_value=_proc("ok")) as mrun:
+    with patch.object(backends, "_run_provider", return_value=_proc("ok")) as mrun:
         backends.call_codex("review this", "gpt-6.1-sol")
     argv, kw = mrun.call_args.args[0], mrun.call_args.kwargs
     assert argv[-1] == "-" and "review this" in kw["input"] and "stdin" not in kw

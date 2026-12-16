@@ -69,21 +69,21 @@ async def test_deepseek_low_effort_disables_thinking(monkeypatch):
 
 
 def test_codex_argv_carries_effort(monkeypatch):
-    run = _Run(); monkeypatch.setattr(backends.subprocess, "run", run)
+    run = _Run(); monkeypatch.setattr(backends, "_run_provider", run)
     backends.call_codex("hi", "gpt-6.1-sol", effort="xhigh")
     assert 'model_reasoning_effort="xhigh"' in run.calls[-1]
     assert 'model_reasoning_effort="low"' not in run.calls[-1]
 
 
 def test_grok_argv_carries_effort(monkeypatch):
-    run = _Run(stdout=GROK_JSON); monkeypatch.setattr(backends.subprocess, "run", run)
+    run = _Run(stdout=GROK_JSON); monkeypatch.setattr(backends, "_run_provider", run)
     backends.call_grok("hi", "grok-4.5", effort="high")
     argv = run.calls[-1]
     assert argv[argv.index("--reasoning-effort") + 1] == "high"
 
 
 def test_kimi_accepts_effort_and_applies_nothing(monkeypatch):
-    run = _Run(); monkeypatch.setattr(backends.subprocess, "run", run)
+    run = _Run(); monkeypatch.setattr(backends, "_run_provider", run)
     for effort in (None, "high"):
         with pytest.raises(BackendError):
             backends.call_kimi("hi", "kimi", effort=effort)
@@ -107,7 +107,7 @@ def _norm(argv: list[str]) -> list[str]:
     ("call_codex", "gpt-6.1-sol", "ok"), ("call_grok", "grok-4.5", GROK_JSON),
 ])
 def test_chat_cli_argv_identical_without_effort(monkeypatch, fn, model, stdout):
-    run = _Run(stdout=stdout); monkeypatch.setattr(backends.subprocess, "run", run)
+    run = _Run(stdout=stdout); monkeypatch.setattr(backends, "_run_provider", run)
     f = getattr(backends, fn)
     f("hi", model)
     f("hi", model, effort=None)
