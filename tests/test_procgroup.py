@@ -7,7 +7,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -81,8 +81,122 @@ def test_exception_in_caller_cleans_up(tmp_path, exc):
 
 def test_never_signals_own_group():
     with patch("os.killpg") as killpg:
-        assert not procgroup._signal_group(os.getpgrp(), signal.SIGKILL)
+        assert not procgroup._signal_group(Mock(pid=os.getpgrp(), spec=["pid", "poll"]), signal.SIGKILL)
     killpg.assert_not_called()
+
+
+def test_only_process_lookup_error_means_gone():
+    proc = Mock(pid=os.getpgrp() + 1, spec=["pid", "poll"])
+    proc.poll.return_value = 0
+    with patch("os.killpg", side_effect=PermissionError) as killpg:
+        assert procgroup._signal_group(proc, signal.SIGKILL)  # still to be SIGKILLed
+    assert killpg.call_count == 2 and proc.poll.called
+    with patch("os.killpg", side_effect=ProcessLookupError):
+        assert not procgroup._signal_group(proc, 0)
+    with patch("os.killpg") as killpg:  # reaped and gone: the id may belong to someone else now
+        assert not procgroup._signal_group(proc, signal.SIGKILL)
+    killpg.assert_not_called()
+
+
+def test_unreapable_leader_still_raises_the_timeout(monkeypatch):
+    procs, real_wait = [], subprocess.Popen.wait
+
+    def stuck_wait(self, timeout=None):
+        procs.append(self)
+        assert timeout is not None, "unbounded wait"
+        time.sleep(timeout)
+        raise subprocess.TimeoutExpired(self.args, timeout)
+
+    argv = ["sleep", "60"]
+    monkeypatch.setattr(subprocess.Popen, "wait", stuck_wait)
+    monkeypatch.setattr(subprocess.Popen, "poll", lambda self: None)
+    start = time.monotonic()
+    try:
+        with pytest.raises(subprocess.TimeoutExpired) as err:
+            procgroup.run(argv, timeout=1)
+        assert (err.value.cmd, err.value.timeout) == (argv, 1)
+        assert time.monotonic() - start < 8
+    finally:
+        for p in set(procs):
+            real_wait(p, timeout=5)
+
+
+def test_exit_0_after_our_kill_is_not_an_answer(monkeypatch):
+    from mcp_brain_router import backends, server
+
+    monkeypatch.setattr(procgroup, "_stopping", False)
+    seen = []
+
+    def call():
+        try:
+            seen.append(backends._run_provider(["bash", "-c", "sleep 1"], capture_output=True, timeout=10))
+        except BaseException as exc:
+            seen.append(exc)
+
+    t = threading.Thread(target=call)
+    t.start()
+    end = time.monotonic() + 5
+    while not procgroup._live:
+        assert time.monotonic() < end
+        time.sleep(0.01)
+    with patch("os.killpg"):  # the provider survives the kill and exits 0 by itself
+        procgroup._kill_all_now()
+    t.join(10)
+    with pytest.raises(backends.BackendError) as later:  # nor is another one started
+        backends._run_provider(["true"])
+    for exc in (seen[0], later.value):
+        assert isinstance(exc, backends.BackendError), exc
+        assert exc.failure_kind == "cancelled"
+    assert "cancelled" not in server.RETRYABLE_KINDS
+
+
+def test_server_mode_leaves_sigint_alone():
+    code = f"""
+import signal, sys
+sys.path.insert(0, {SRC!r})
+signal.signal(signal.SIGINT, signal.default_int_handler)
+signal.signal(signal.SIGTERM, signal.SIG_DFL)
+signal.signal(signal.SIGHUP, signal.SIG_DFL)
+from mcp_brain_router import server
+class Fake:
+    def run(self, transport):
+        print(signal.getsignal(signal.SIGINT) is signal.default_int_handler,
+              *[callable(signal.getsignal(s)) for s in (signal.SIGTERM, signal.SIGHUP)])
+server.create_server = Fake
+sys.argv = ["mcp-brain-router"]
+server.main()
+"""
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30)
+    assert out.stdout.split() == ["True", "True", "True"], out.stderr[-500:]
+
+
+def test_sigterm_then_sigkill_2s_later_leaves_no_grandchild(tmp_path):
+    """What an MCP client does on close: the handler has to be done well inside 2 s."""
+    argv, pidfile = _wrapper(tmp_path, ignore_term=True)
+    code = f"""
+import sys, threading
+sys.path.insert(0, {SRC!r})
+from mcp_brain_router import procgroup
+procgroup.install_signal_cleanup(sigint=False)
+t = threading.Thread(target=procgroup.run, args=({argv!r},), kwargs=dict(capture_output=True, timeout=50))
+t.start(); t.join()
+"""
+    caller = subprocess.Popen([sys.executable, "-c", code], start_new_session=True,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        pid = _pid(pidfile)
+        time.sleep(0.3)
+        caller.send_signal(signal.SIGTERM)
+        time.sleep(2)
+        code_at_2s = caller.poll()
+        caller.kill()
+        caller.wait(timeout=5)
+        _assert_gone(pid, within=2)
+        assert code_at_2s == -signal.SIGTERM
+    finally:
+        if caller.poll() is None:
+            caller.kill()
+            caller.wait()
 
 
 @pytest.mark.parametrize("signum", [signal.SIGTERM, signal.SIGINT], ids=["SIGTERM", "SIGINT"])
@@ -120,4 +234,4 @@ def test_every_provider_call_site_uses_the_helper():
     bench = (root / "bin/run-bench.py").read_text()
     assert 'run_provider(\n            ["claude", "-p"' in bench and "install_signal_cleanup()" in bench
     server = (root / "src/mcp_brain_router/server.py").read_text()
-    assert "procgroup.install_signal_cleanup()" in server.split("\ndef main(", 1)[1]
+    assert "procgroup.install_signal_cleanup(sigint=args.cmd is not None)" in server.split("\ndef main(", 1)[1]

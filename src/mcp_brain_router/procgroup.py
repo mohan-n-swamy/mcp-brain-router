@@ -16,88 +16,112 @@ _stopping = False
 _installed = False
 
 
-def _signal_group(pgid: int, sig: int) -> bool:
-    if pgid == os.getpgrp():
+class ShuttingDown(Exception):
+    """The caller got a signal: no provider is started, a killed one's result is no answer."""
+
+    def __init__(self):
+        super().__init__("provider call cancelled: the caller is shutting down")
+
+
+def _signal_group(proc, sig: int) -> bool:
+    """False only for our own group, or once the group is gone (ProcessLookupError)."""
+    if proc.pid == os.getpgrp() or getattr(proc, "_group_gone", False):
         return False
-    try:
-        os.killpg(pgid, sig)
-        return True
-    except (ProcessLookupError, PermissionError):  # macOS: EPERM on a zombie-only group
-        return False
+    for _ in range(2):
+        try:
+            os.killpg(proc.pid, sig)
+            break
+        except ProcessLookupError:
+            if proc.poll() is not None:  # reaped: the id can be reused, never signal it again
+                proc._group_gone = True
+            return False
+        except PermissionError:  # macOS: EPERM while the leader is a zombie
+            proc.poll()
+    return True
 
 
 def _kill_groups(procs) -> None:
-    waiting = [p for p in procs if _signal_group(p.pid, signal.SIGTERM)]
+    waiting = [p for p in procs if _signal_group(p, signal.SIGTERM)]
     try:
         deadline = time.monotonic() + GRACE_S
         while waiting and time.monotonic() < deadline:
             time.sleep(0.05)
             for p in waiting:
                 p.poll()  # reap the leader, or its zombie keeps the group alive
-            waiting = [p for p in waiting if _signal_group(p.pid, 0)]
+            waiting = [p for p in waiting if _signal_group(p, 0)]
     finally:  # also when a second Ctrl-C cuts the wait short
         for p in waiting:
-            _signal_group(p.pid, signal.SIGKILL)
+            _signal_group(p, signal.SIGKILL)
+
+
+def _kill_all_now() -> None:
+    """Signal-handler half: no grace, the sender may SIGKILL us 2 s from now."""
+    global _stopping
+    _stopping = True
+    for p in list(_live):
+        _signal_group(p, signal.SIGKILL)
 
 
 def run(argv, *, input=None, capture_output=False, timeout=None, check=False, **kwargs):
     """subprocess.run, except timeout or any exception kills the child's process group."""
     if _stopping:
-        raise KeyboardInterrupt("caller is shutting down")
+        raise ShuttingDown()
     if input is not None:
         kwargs["stdin"] = subprocess.PIPE
     if capture_output:
         kwargs["stdout"] = kwargs["stderr"] = subprocess.PIPE
-    with subprocess.Popen(argv, start_new_session=True, **kwargs) as proc:
-        _live.add(proc)
+    # No `with`: Popen.__exit__ waits for the child without a limit.
+    proc = subprocess.Popen(argv, start_new_session=True, **kwargs)
+    _live.add(proc)
+    try:
+        if _stopping:  # the signal landed between Popen and add
+            raise ShuttingDown()
+        stdout, stderr = proc.communicate(input, timeout=timeout)
+    except BaseException:
         try:
-            stdout, stderr = proc.communicate(input, timeout=timeout)
-        except BaseException:
+            _kill_groups([proc])
+        finally:
             try:
-                _kill_groups([proc])
-            finally:
                 proc.kill()
-                try:  # bounded: a descendant that left the group may hold the pipe
-                    proc.communicate(timeout=1)
-                except (subprocess.TimeoutExpired, ValueError, OSError):
-                    pass
+                proc.wait(timeout=1)
+            except (subprocess.TimeoutExpired, OSError):
+                pass
+            finally:
                 for f in (proc.stdin, proc.stdout, proc.stderr):
                     if f:
                         try:
                             f.close()
                         except OSError:
                             pass
-                proc.wait()
-            raise
-        finally:
-            _live.discard(proc)
+        raise
+    finally:
+        _live.discard(proc)
+    if _stopping:
+        raise ShuttingDown()
     if check and proc.returncode:
         raise subprocess.CalledProcessError(proc.returncode, argv, stdout, stderr)
     return subprocess.CompletedProcess(argv, proc.returncode, stdout, stderr)
 
 
-def install_signal_cleanup() -> None:
-    """Kill live provider groups before SIGTERM/SIGINT/SIGHUP does what it did before.
+def install_signal_cleanup(sigint: bool = True) -> None:
+    """SIGKILL live provider groups, then let the signal do what it did before.
 
     Provider calls block in worker threads, which never see these signals, and a
     child in its own session no longer gets them from the terminal or a group kill.
+    sigint=False for the stdio server: anyio handles SIGINT only if the handler is default.
     """
     global _installed
     if _installed or threading.current_thread() is not threading.main_thread():
         return
     _installed = True
-    for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+    for signum in (signal.SIGTERM, signal.SIGHUP) + ((signal.SIGINT,) if sigint else ()):
         previous = signal.getsignal(signum)
         if previous == signal.SIG_IGN or previous is None:
             continue
 
         def handler(num, frame, previous=previous):
-            global _stopping
-            _stopping = True
-            _kill_groups(list(_live))
+            _kill_all_now()
             if callable(previous):
-                # Ctrl-C keeps _stopping set, so a worker thread cannot start the next provider.
-                _stopping = previous is signal.default_int_handler
                 previous(num, frame)
             else:
                 signal.signal(num, signal.SIG_DFL)

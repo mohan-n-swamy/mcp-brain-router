@@ -24,7 +24,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from . import guard as _guard
-from .procgroup import run as _run_provider
+from . import procgroup
 
 # One deadline per delegate call (lean-rig §6: `simple` 120 s, `worker` 15 min).
 # server._delegate_role_impl sets it (time.monotonic() seconds); every backend
@@ -78,6 +78,14 @@ class BackendError(Exception):
         self.failure_kind = failure_kind
         self.elapsed_ms = elapsed_ms
         super().__init__(message)
+
+
+def _run_provider(*args: Any, **kwargs: Any) -> subprocess.CompletedProcess:
+    try:
+        return procgroup.run(*args, **kwargs)
+    except procgroup.ShuttingDown as exc:
+        # Not in RETRYABLE_KINDS (no retry) nor ping.SUSPECT_KINDS (the provider is not down).
+        raise BackendError(str(exc), failure_kind="cancelled") from None
 
 
 class BackendQuotaError(BackendError):

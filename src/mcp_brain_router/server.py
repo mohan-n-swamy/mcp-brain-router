@@ -1421,7 +1421,7 @@ def main():
     st.add_argument("--wait", action="store_true", help="poll until done or error")
     sub.add_parser("_run-job").add_argument("job_id")
     args = parser.parse_args()
-    procgroup.install_signal_cleanup()
+    procgroup.install_signal_cleanup(sigint=args.cmd is not None)
     if args.cmd == "_run-job":
         _run_job_blocking(args.job_id, json.loads(sys.stdin.read()))
         return
