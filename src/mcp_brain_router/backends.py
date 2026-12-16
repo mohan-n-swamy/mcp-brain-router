@@ -24,6 +24,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from . import guard as _guard
+from .procgroup import run as _run_provider
 
 # One deadline per delegate call (lean-rig §6: `simple` 120 s, `worker` 15 min).
 # server._delegate_role_impl sets it (time.monotonic() seconds); every backend
@@ -952,7 +953,7 @@ def call_codex(
     limit = _timeout(CODEX_TIMEOUT_SECONDS)
     try:
         with tempfile.TemporaryDirectory(prefix="brain-router-codex-") as workdir:
-            result = subprocess.run(
+            result = _run_provider(
                 _codex_exec_base(effort=effort) + ["-C", workdir, "-m", model, "-"],
                 # `input=` opens a stdin pipe and closes it. Passing stdin= as
                 # well raises ValueError ("stdin and input arguments may not
@@ -1091,7 +1092,7 @@ def call_grok(
     try:
         with tempfile.TemporaryDirectory(prefix="brain-router-grok-") as workdir, \
                 _grok_prompt_file(f"{CAVEMAN_SYSTEM}\n\n{prompt}") as pf:
-            result = subprocess.run(
+            result = _run_provider(
                 [_GROK_BIN, "--prompt-file", pf, "-m", model, *flags,
                  "--output-format", "json"]
                 + (["--reasoning-effort", effort] if effort else []),
@@ -1321,7 +1322,7 @@ def call_antigravity(
                 _write_agy_hook(workdir, tools)
                 if tools == "read":
                     flags = ["--add-dir", tools_cwd]
-            result = subprocess.run(
+            result = _run_provider(
                 [_AGY_BIN, "-p", text, "--model", cli_model, *flags,
                  "--output-format", "json", "--print-timeout", f"{int(limit)}s"],
                 stdin=subprocess.DEVNULL,
@@ -1541,7 +1542,7 @@ def call_anthropic_agentic(prompt: str, model: str, cwd: Optional[str] = None,
             env = _agentic_cli_env()
             if cfg_dir:
                 env["CLAUDE_CONFIG_DIR"] = cfg_dir
-            result = subprocess.run(
+            result = _run_provider(
                 argv,
                 # inherited stdin is the MCP stdio pipe; the CLIs wait on it
                 stdin=subprocess.DEVNULL,
@@ -1650,7 +1651,7 @@ def call_fm(prompt: str, host: str) -> Dict[str, Any]:
         raise fail("prompt names a path or URL", "needs_tools")
     argv = fm_argv(host)
     try:
-        result = subprocess.run(
+        result = _run_provider(
             argv, input=prompt, capture_output=True, text=True,
             timeout=_timeout(FM_TIMEOUT_SECONDS), check=False, env=_base_cli_env(),
         )

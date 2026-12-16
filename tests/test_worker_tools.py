@@ -40,7 +40,7 @@ class FakeRun:
 
 def _agy(**kw):
     fake = FakeRun(json.dumps(AGY_OK))
-    with patch("mcp_brain_router.backends.subprocess.run", fake):
+    with patch("mcp_brain_router.backends._run_provider", fake):
         call_antigravity("task", "gemini-4-neon-medium", **kw)
     return fake
 
@@ -48,7 +48,7 @@ def _agy(**kw):
 def _grok(**kw):
     one_turn = {**GROK_OK, "num_turns": 1}
     fake = FakeRun(json.dumps(GROK_OK if kw.get("tools", "none") != "none" else one_turn))
-    with patch("mcp_brain_router.backends.subprocess.run", fake):
+    with patch("mcp_brain_router.backends._run_provider", fake):
         call_grok("task", "grok-4.7", **kw)
     return fake
 
@@ -72,7 +72,7 @@ async def test_tools_argument_rejects_anything_but_the_three_values(bad):
 @pytest.mark.parametrize("bad", ["all", "WRITE", ""])
 def test_tools_argument_rejected_at_each_backend_too(bad, tmp_path):
     for fn in (call_grok, call_antigravity):
-        with patch("mcp_brain_router.backends.subprocess.run") as run, pytest.raises(BackendError) as e:
+        with patch("mcp_brain_router.backends._run_provider") as run, pytest.raises(BackendError) as e:
             fn("x", "grok-4.7" if fn is call_grok else "gemini-4-neon-medium", tools=bad, cwd=str(tmp_path))
         assert e.value.failure_kind == "validation_error"
         run.assert_not_called()
@@ -125,7 +125,7 @@ def test_tools_off_unchanged_antigravity_keeps_lean_plugins_file():
         seen["p"] = open(os.path.join(kw["cwd"], ".agents", "plugins.json"), encoding="utf-8").read()
         return _proc(json.dumps(AGY_OK))
 
-    with patch("mcp_brain_router.backends.subprocess.run", run):
+    with patch("mcp_brain_router.backends._run_provider", run):
         call_antigravity("task", "gemini-4-neon-medium")
     assert seen["p"] == backends._AGY_LEAN_PLUGINS
 
@@ -242,13 +242,13 @@ def test_grok_tools_off_gets_zero_tools_so_the_one_turn_is_an_answer():
                                      "num_turns": 1}), returncode=1)
         return _proc(json.dumps({"text": "the review", "stopReason": "end_turn", "num_turns": 1}))
 
-    with patch("mcp_brain_router.backends.subprocess.run", cli):
+    with patch("mcp_brain_router.backends._run_provider", cli):
         assert call_grok("a 34 KB review prompt", "grok-4.7")["content"] == "the review"
 
 
 def test_grok_tools_off_still_reports_a_cut_turn_as_no_final_message():
     cut = _proc(json.dumps({"text": "", "stopReason": "max_turn_requests"}), returncode=1)
-    with patch("mcp_brain_router.backends.subprocess.run", return_value=cut), pytest.raises(BackendError) as e:
+    with patch("mcp_brain_router.backends._run_provider", return_value=cut), pytest.raises(BackendError) as e:
         call_grok("x", "grok-4.7")
     assert e.value.failure_kind == "no_final_message"
 
@@ -276,7 +276,7 @@ def test_write_runs_in_cwd_grok_with_tools_on_and_the_prompt_in_a_file(tmp_path)
 
 
 def test_write_runs_in_cwd_grok_accepts_a_multi_turn_answer(tmp_path):
-    with patch("mcp_brain_router.backends.subprocess.run", return_value=_proc(json.dumps(GROK_OK))):
+    with patch("mcp_brain_router.backends._run_provider", return_value=_proc(json.dumps(GROK_OK))):
         assert call_grok("x", "grok-4.7", tools="write", cwd=str(tmp_path))["content"] == "done"
 
 
@@ -324,7 +324,7 @@ def test_read_only_grok_gets_read_tools_only(tmp_path):
 
 def test_read_only_claude_gets_read_grep_glob_only(tmp_path):
     fake = FakeRun(json.dumps({"result": "ok"}))
-    with patch("mcp_brain_router.backends.subprocess.run", lambda argv, **kw: fake(argv, **{**kw, "cwd": str(tmp_path)})):
+    with patch("mcp_brain_router.backends._run_provider", lambda argv, **kw: fake(argv, **{**kw, "cwd": str(tmp_path)})):
         backends.call_anthropic_agentic("x", "claude-haiku-5-5", str(tmp_path), tools="read")
     a = fake.argv
     assert a[a.index("--tools") + 1] == "Read,Grep,Glob"
@@ -335,7 +335,7 @@ def test_read_only_claude_gets_read_grep_glob_only(tmp_path):
 def test_claude_write_and_none_are_todays_call(tmp_path):
     for tools in ("none", "write"):
         fake = FakeRun(json.dumps({"result": "ok"}))
-        with patch("mcp_brain_router.backends.subprocess.run",
+        with patch("mcp_brain_router.backends._run_provider",
                    lambda argv, **kw: fake(argv, **{**kw, "cwd": str(tmp_path)})):
             backends.call_anthropic_agentic("x", "claude-haiku-5-5", str(tmp_path), tools=tools)
         a = fake.argv
@@ -349,7 +349,7 @@ def test_claude_write_and_none_are_todays_call(tmp_path):
 @pytest.mark.parametrize("cwd", [None, "", "relative/dir", "/no/such/folder-xyz"])
 def test_needs_cwd_backends_refuse_before_any_process_starts(tools, cwd):
     for fn, model in ((call_grok, "grok-4.7"), (call_antigravity, "gemini-4-neon-medium")):
-        with patch("mcp_brain_router.backends.subprocess.run") as run, pytest.raises(BackendError) as e:
+        with patch("mcp_brain_router.backends._run_provider") as run, pytest.raises(BackendError) as e:
             fn("x", model, tools=tools, cwd=cwd)
         assert e.value.failure_kind == "validation_error"
         run.assert_not_called()
@@ -358,7 +358,7 @@ def test_needs_cwd_backends_refuse_before_any_process_starts(tools, cwd):
 async def test_needs_cwd_the_delegate_call_with_tools_and_no_cwd_is_refused():
     cfg = Config(grok_enabled=True, roles={"coder": ["grok-4.7"]})
     with patch.object(server, "_load_config", return_value=cfg), patch.object(server, "_log_delegation"), \
-            patch("mcp_brain_router.backends.subprocess.run") as run:
+            patch("mcp_brain_router.backends._run_provider") as run:
         r = await server._delegate_role_impl("coder", "x", "claude", mode="agentic", cwd=None,
                                              data_class="personal", tools="write")
     assert r["failure_kind"] == "validation_error" and "cwd" in r["error"]
@@ -459,20 +459,20 @@ def test_grok_none_and_read_disallow_edit_and_shell_tools_and_read_uses_dont_ask
 def test_claude_worker_needs_cwd_for_tools_and_strict_mcp_for_read(tmp_path):
     for tools in ("read", "write"):
         for bad_cwd in (None, "", "relative/dir", "/no/such/folder-xyz"):
-            with patch("mcp_brain_router.backends.subprocess.run") as run, pytest.raises(BackendError) as e:
+            with patch("mcp_brain_router.backends._run_provider") as run, pytest.raises(BackendError) as e:
                 backends.call_anthropic_agentic("x", "claude-haiku-5-5", cwd=bad_cwd, tools=tools)
             assert e.value.failure_kind == "validation_error"
             run.assert_not_called()
 
     read_fake = FakeRun(json.dumps({"result": "ok"}))
-    with patch("mcp_brain_router.backends.subprocess.run",
+    with patch("mcp_brain_router.backends._run_provider",
                lambda argv, **kw: read_fake(argv, **{**kw, "cwd": str(tmp_path)})):
         backends.call_anthropic_agentic("x", "claude-haiku-5-5", cwd=str(tmp_path), tools="read")
     assert "--strict-mcp-config" in read_fake.argv
 
     for tools in ("none", "write"):
         fake = FakeRun(json.dumps({"result": "ok"}))
-        with patch("mcp_brain_router.backends.subprocess.run",
+        with patch("mcp_brain_router.backends._run_provider",
                    lambda argv, **kw: fake(argv, **{**kw, "cwd": str(tmp_path)})):
             backends.call_anthropic_agentic("x", "claude-haiku-5-5", cwd=str(tmp_path), tools=tools)
         assert "--strict-mcp-config" not in fake.argv

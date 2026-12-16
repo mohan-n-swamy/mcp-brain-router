@@ -234,7 +234,7 @@ class TestCodexSubprocessArgs:
             codex_enabled=True,
         )
 
-        with patch("mcp_brain_router.backends.subprocess.run") as mock_run:
+        with patch("mcp_brain_router.backends._run_provider") as mock_run:
             mock_result = MagicMock()
             mock_result.returncode = 0
             mock_result.stdout = "output"
@@ -269,7 +269,7 @@ class TestCodexSubprocessArgs:
 
         malicious_prompt = "'; rm -rf /; echo '"
 
-        with patch("mcp_brain_router.backends.subprocess.run") as mock_run:
+        with patch("mcp_brain_router.backends._run_provider") as mock_run:
             mock_result = MagicMock()
             mock_result.returncode = 0
             mock_result.stdout = "safe"
@@ -707,7 +707,7 @@ class TestCodexArgvSafety:
         """A prompt starting with "-" must reach codex through stdin, not be
         parsed as a CLI flag. Codex CLI 0.144.1 ignores a prompt after `--`
         and waits for stdin, which previously caused the 360s timeout."""
-        with patch("mcp_brain_router.backends.subprocess.run") as mrun:
+        with patch("mcp_brain_router.backends._run_provider") as mrun:
             mrun.return_value = MagicMock(returncode=0, stdout="ok")
             backends.call_codex("-h --evil-flag", "gpt-6.1-sol")
             argv = mrun.call_args[0][0]
@@ -718,7 +718,7 @@ class TestCodexArgvSafety:
     def test_codex_argv_skips_mcp_boot(self):
         """mcp_servers={} must be present — codex otherwise boots every MCP
         server in ~/.codex/config.toml and blows the subprocess timeout."""
-        with patch("mcp_brain_router.backends.subprocess.run") as mrun:
+        with patch("mcp_brain_router.backends._run_provider") as mrun:
             mrun.return_value = MagicMock(returncode=0, stdout="ok")
             backends.call_codex("p", "gpt-6.1-sol")
             argv = mrun.call_args[0][0]
@@ -727,7 +727,7 @@ class TestCodexArgvSafety:
 
     def test_codex_argv_uses_lean_worker_profile(self):
         """Delegated Codex must not load the full interactive user rig."""
-        with patch("mcp_brain_router.backends.subprocess.run") as mrun:
+        with patch("mcp_brain_router.backends._run_provider") as mrun:
             mrun.return_value = MagicMock(returncode=0, stdout="ok")
             backends.call_codex("p", "gpt-6.1-sol")
             argv = mrun.call_args[0][0]
@@ -747,7 +747,7 @@ class TestCodexArgvSafety:
         """Timeout metadata must survive to the server; it is never quota."""
         timeout = backends.subprocess.TimeoutExpired(cmd=["codex"], timeout=180)
         with (
-            patch("mcp_brain_router.backends.subprocess.run", side_effect=timeout),
+            patch("mcp_brain_router.backends._run_provider", side_effect=timeout),
             patch("mcp_brain_router.backends.time.perf_counter", side_effect=[10.0, 370.0]),
         ):
             with pytest.raises(backends.BackendTransientError) as exc_info:
@@ -785,7 +785,7 @@ class TestCodexArgvSafety:
         """On an open stdin `codex exec` waits for EOF (lean-rig, 2026-11-06)."""
         from mcp_brain_router import install
 
-        with patch("mcp_brain_router.install.subprocess.run") as mrun:
+        with patch("mcp_brain_router.backends._run_provider") as mrun:
             mrun.return_value = MagicMock(returncode=0, stdout="OK", stderr="")
             install._test_backend_codex("gpt-6.1-sol")
         assert mrun.call_args.kwargs.get("stdin") is backends.subprocess.DEVNULL
@@ -836,7 +836,7 @@ class TestCavemanSystemDirective:
         assert "caveman" not in backends.CAVEMAN_SYSTEM.lower()
 
     def test_codex_prompt_prepends_caveman(self):
-        with patch("mcp_brain_router.backends.subprocess.run") as mrun:
+        with patch("mcp_brain_router.backends._run_provider") as mrun:
             mrun.return_value = MagicMock(returncode=0, stdout="ok")
             backends.call_codex("do X", "gpt-6.1-sol")
             stdin = mrun.call_args.kwargs["input"]
@@ -876,7 +876,7 @@ class TestAgenticSystemDirective:
         for fn, args in (
             (backends.call_anthropic_agentic, ("do X", "claude-opus-4-8")),
         ):
-            with patch("mcp_brain_router.backends.subprocess.run") as mrun:
+            with patch("mcp_brain_router.backends._run_provider") as mrun:
                 mrun.return_value = MagicMock(returncode=0, stdout="ok")
                 fn(*args)
                 prompt = self._prompt_arg(mrun)

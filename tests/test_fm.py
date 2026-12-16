@@ -25,7 +25,7 @@ def _proc(rc=0, out="", err=""):
 
 
 def _call(prompt=PROMPT, host="mini", proc=None, side_effect=None):
-    with patch.object(backends.subprocess, "run", return_value=proc, side_effect=side_effect) as run:
+    with patch.object(backends, "_run_provider", return_value=proc, side_effect=side_effect) as run:
         try:
             return backends.call_fm(prompt, host), run
         except BackendError as e:

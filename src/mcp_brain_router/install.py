@@ -436,8 +436,8 @@ def _test_backend_codex(model: str = "gpt-6.1-sol") -> bool:
         start = time.time()
         import tempfile
 
-        from .backends import CODEX_EXEC_BASE
-        result = subprocess.run(
+        from .backends import CODEX_EXEC_BASE, _run_provider
+        result = _run_provider(
             CODEX_EXEC_BASE + ["-C", tempfile.gettempdir(), "-m", model, "--", "reply: OK"],
             # On an open stdin `codex exec` waits for EOF (lean-rig, 2026-11-06).
             stdin=subprocess.DEVNULL,
