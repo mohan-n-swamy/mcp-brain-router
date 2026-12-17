@@ -10,6 +10,7 @@ Spend Google AI Ultra where it meets the job's floor (doctrine A30): one model b
 
 ## Latest verified evidence
 
+- 2026-12-17: Orange Claude login (`~/.claude-oh`) back in use (Mohan, 17 Dec: "unretire orange login"). Claude calls try Orange first, then personal on quota; anthropic is hot only when both pools are hot.
 - 2026-12-09: Orange Claude login (`~/.claude-oh`) retired (Mohan). Claude calls use the caller's `CLAUDE_CONFIG_DIR` or personal; anthropic quota is judged on the personal pool only. PR #45, main@71fa5e2, reinstalled on annapurna. Suite: 681 passed, 1 failing as on main (live agy lean test).
 - `config.FAMILIES`: Sonnet 5.5 and Opus 5.5 by `agy-claude-*` (Antigravity, up to high) and direct. Floors: coder, processor/worker, qa run Claude at high (agy route first); writer, thinker, adversary keep xhigh/max (direct only). Spec and review: `specs/004-model-families/`.
 - Workers read files by default (thinker, adversary, processor, writer); coder and qa write; simple stays tools-off with a read upgrade for file-naming prompts.
