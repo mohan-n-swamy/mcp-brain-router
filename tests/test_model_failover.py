@@ -74,17 +74,23 @@ def _agyc_down():
     return BackendError("down", backend="antigravity", failure_kind="process_error")
 
 
+def _grok_skipped():
+    """processor/explorer lead with grok; a non-outage refusal walks past it without
+    suspecting any provider, so the mechanic under test starts at the next model."""
+    return BackendError("refused", backend="grok", failure_kind="validation_error", elapsed_ms=90_000)
+
+
 def _agy_timeout():
     return BackendTransientError("antigravity", "timed out", failure_kind="timeout", elapsed_ms=90_000)
 
 
 async def test_transient_keeps_sibling():
     """A timeout on one Antigravity model still reaches the next Antigravity model."""
-    f = Fakes({"gemini-4-hydrogen-high": _agy_timeout()})
+    f = Fakes({"grok-4.7": _grok_skipped(), "gemini-4-hydrogen-high": _agy_timeout()})
     out = await _run(f, "processor")
     assert out["model"] == "gemini-4-neon-medium" and out["provider"] == "antigravity"
-    assert [m for m, _ in f.calls] == ["gemini-4-hydrogen-high", "gemini-4-neon-medium", "gemini-4-neon-medium"]
-    assert [k for _, k in f.calls] == ["real", "ping", "real"]
+    assert [m for m, _ in f.calls] == ["grok-4.7", "gemini-4-hydrogen-high", "gemini-4-neon-medium", "gemini-4-neon-medium"]
+    assert [k for _, k in f.calls] == ["real", "real", "ping", "real"]
 
 
 async def test_quota_sibling_ping_ok_runs_the_sibling():
@@ -209,15 +215,16 @@ async def test_fast_failure_retries_the_model_without_pinging_itself():
             return BackendError("blip", backend="antigravity", failure_kind="process_error", elapsed_ms=200)
         return "answer"
 
-    f = Fakes({"gemini-4-hydrogen-high": flaky})
+    f = Fakes({"grok-4.7": _grok_skipped(), "gemini-4-hydrogen-high": flaky})
     out = await _run(f, "processor")
     assert out["model"] == "gemini-4-hydrogen-high"
-    assert f.calls == [("gemini-4-hydrogen-high", "real"), ("gemini-4-hydrogen-high", "real")]
+    assert f.calls == [("grok-4.7", "real"), ("gemini-4-hydrogen-high", "real"), ("gemini-4-hydrogen-high", "real")]
 
 
 async def test_a_non_outage_failure_does_not_mark_the_model_down():
     """A bad argument or a prompt-specific error says nothing about the model being up."""
-    f = Fakes({"gemini-4-hydrogen-high": BackendError("bad", backend="antigravity",
+    f = Fakes({"grok-4.7": _grok_skipped(),
+               "gemini-4-hydrogen-high": BackendError("bad", backend="antigravity",
                                                       failure_kind="validation_error", elapsed_ms=90_000)})
     out = await _run(f, "processor")
     assert out["model"] == "gemini-4-neon-medium"

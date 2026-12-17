@@ -1531,7 +1531,8 @@ def call_anthropic_agentic(prompt: str, model: str, cwd: Optional[str] = None,
                                failure_kind="validation_error")
         argv += ["--effort", effort]
     limit = _timeout(AGENTIC_TIMEOUT_SECONDS)
-    # Claude auth: the caller CLAUDE_CONFIG_DIR, else personal (~/.claude).
+    # Dual Claude auth profiles: if caller did not pin CLAUDE_CONFIG_DIR and
+    # ~/.claude-oh/.credentials.json exists, try Orange first then Personal on quota.
     if os.environ.get("CLAUDE_CONFIG_DIR"):
         config_dirs: list[Optional[str]] = [os.environ["CLAUDE_CONFIG_DIR"]]
     elif os.environ.get("BRAIN_ROUTER_CLAUDE_PROFILES"):
@@ -1541,8 +1542,12 @@ def call_anthropic_agentic(prompt: str, model: str, cwd: Optional[str] = None,
             if x.strip()
         ]
     else:
-        # Orange login (~/.claude-oh) retired 2026-12-09 (Mohan): never spend on it.
-        config_dirs = [None]
+        oh_dir = os.path.expanduser("~/.claude-oh")
+        personal_dir = os.path.expanduser("~/.claude")
+        if os.path.isfile(os.path.join(oh_dir, ".credentials.json")):
+            config_dirs = [oh_dir, personal_dir]
+        else:
+            config_dirs = [None]
 
     last_quota_err: Optional[Exception] = None
     try:

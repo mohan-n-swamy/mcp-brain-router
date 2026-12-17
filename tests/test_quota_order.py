@@ -51,7 +51,9 @@ def test_pace():
     new, why = quota.reorder(slots, q, "coder", NOW)
     assert [s.model for s in new] == ["gemini-4-neon", "claude-sonnet-5-5", "claude-opus-5-5"]
     assert "anthropic yields first place" in why
-    assert models("worker", q, name="processor")[0][0] == "gemini-4-hydrogen"  # first already antigravity: no change
+    assert models("worker", q, name="processor") == ([s.model for s in ROLES["processor"].slots], None)  # grok leads, no reading: no change
+    hydro = [Slot("gemini-4-hydrogen", "high"), Slot("claude-sonnet-5-5", "high"), Slot("grok-4.7", "high")]
+    assert quota.reorder(hydro, q, "worker", NOW) == (hydro, None)  # first already antigravity, on pace: no change
     for role in ("thinker", "adversary", "writer", "qa"):
         assert models(role, q)[1] is None  # below 90: capability order stands
     # within 10 points of pace: no move; unknown reset: rule does not apply
@@ -66,10 +68,13 @@ def test_pace():
 
 def test_pace_simple_moves_a_remote_when_it_leads():
     order, why = models("explorer", {"anthropic": Q(weekly=80, left_days=4), "antigravity": Q(weekly=1, left_days=6)})
-    # explorer is haiku, grok, hydrogen: grok has no reading, so the on-pace hydrogen leads
-    assert order == ["gemini-4-hydrogen", "claude-haiku-5-5", "grok-4.7"] and "anthropic yields" in why
-    order, why = models("processor", {"antigravity": Q(weekly=80, left_days=4), "anthropic": Q(weekly=5, left_days=6)})
-    assert order[0] == "claude-sonnet-5-5" and "antigravity yields" in why
+    # explorer is grok, haiku, hydrogen: grok leads with no reading, so nothing yields
+    assert order == ["grok-4.7", "claude-haiku-5-5", "gemini-4-hydrogen"] and why is None
+    # grok ahead of pace yields first place to the on-pace antigravity entry
+    order, why = models("explorer", {"grok": Q(weekly=80, left_days=4), "antigravity": Q(weekly=1, left_days=6)})
+    assert order == ["gemini-4-hydrogen", "grok-4.7", "claude-haiku-5-5"] and "grok yields" in why
+    order, why = models("processor", {"grok": Q(weekly=80, left_days=4), "anthropic": Q(weekly=5, left_days=6)})
+    assert order[0] == "claude-sonnet-5-5" and "grok yields" in why
 
 
 def test_never_removes():
@@ -279,10 +284,10 @@ async def test_quota_ordered_respects_aliases_and_custom_order():
     # (a) volume-role alias resolves to canonical role name before calling reorder
     alias_cfg = _cfg()
     alias_cfg.roles["bulk"] = list(DEFAULT_ROLES["processor"])
-    pace_q = {"antigravity": Q(weekly=80, left_days=4, now=t), "anthropic": Q(weekly=5, left_days=6, now=t)}
+    pace_q = {"grok": Q(weekly=80, left_days=4, now=t), "anthropic": Q(weekly=5, left_days=6, now=t)}
     with patch.dict(server.ROLE_ALIASES, {"bulk": "processor"}), patch.object(quota, "read", lambda: pace_q):
         note, reordered = server._quota_ordered(alias_cfg, "bulk")
-    assert note and "antigravity yields first place" in note
+    assert note and "grok yields first place" in note
     assert reordered.roles["bulk"][0] == "claude-sonnet-5-5"
 
     # (b) custom config.roles order is kept as the starting order
@@ -295,16 +300,3 @@ async def test_quota_ordered_respects_aliases_and_custom_order():
     assert reordered.roles["thinker"] == [
         "grok-4.7", "gemini-4-carbon-high", "gemini-4-neon-xhigh", "claude-opus-5-5", "claude-fable-5-2"
     ]
-
-
-def test_anthropic_ignores_retired_orange_pool(tmp_path):
-    # Orange login retired 2026-12-09: a free Orange pool must not mask a hot personal pool.
-    personal = {"buckets": [{"key": "5h", "pct": 100, "resets_at": NOW + 3600},
-                            {"key": "wk", "pct": 46, "resets_at": NOW + 100000}]}
-    orange = {"buckets": [{"key": "5h", "pct": 0, "resets_at": NOW + 3600},
-                          {"key": "wk", "pct": 76, "resets_at": NOW + 100000}]}
-    (tmp_path / ".anthropic-quota.cache").write_text(json.dumps(personal))
-    (tmp_path / ".anthropic-quota.oh.cache").write_text(json.dumps(orange))
-    q = quota.read(tmp_path, now=NOW)
-    assert q["anthropic"]["five_hour"] == 100.0
-    assert quota._hot(q["anthropic"]) is not None

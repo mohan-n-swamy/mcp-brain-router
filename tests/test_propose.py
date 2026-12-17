@@ -23,10 +23,11 @@ def test_command_runs_and_json_is_readable():
 
 
 def test_unscored_candidate_keeps_its_place_and_models_without_rows_are_flagged():
-    # explorer is haiku@medium > sonnet@high; give only sonnet a score: nothing to reorder against, haiku stays first
+    # explorer is grok@high > haiku@medium > hydrogen@high; give only sonnet a score: nothing to reorder against, grok stays first
     p = propose.propose([_row("claude-sonnet-5-5", "high", 41)])
     ex = next(r for r in p["roles"] if r["role"] == "explorer")
-    assert ex["ranked"][0] == "claude-haiku-5-5@medium" and not ex["differs"]
+    assert ex["ranked"][0] == "grok-4.7@high" and not ex["differs"]
+    assert any("no score" in n and "grok-4.7" in n for n in ex["notes"])
     assert any("no score" in n and "claude-haiku-5-5" in n for n in ex["notes"])
     assert "claude-haiku-5-5" in p["models_without_any_row"] and "claude-sonnet-5-5" not in p["models_without_any_row"]
 
@@ -35,10 +36,11 @@ def test_rule_can_disagree_and_volume_roles_skip_the_top_thinker_model():
     rows = [_row("gemini-4-hydrogen", "xhigh", 10, "aa_index_v5"), _row("claude-haiku-5-5", "medium", 90)]
     ex = next(r for r in propose.propose(rows)["roles"] if r["role"] == "explorer")
     # grok@high and hydrogen@high are unscored: each keeps its place
-    assert ex["ranked"] == ["claude-haiku-5-5@medium", "grok-4.7@high", "gemini-4-hydrogen@high"]
+    assert ex["ranked"] == ["grok-4.7@high", "claude-haiku-5-5@medium", "gemini-4-hydrogen@high"]
     rows = [_row("gemini-4-hydrogen", "high", 1), _row("gemini-4-neon", "medium", 99)]
     pr = next(r for r in propose.propose(rows)["roles"] if r["role"] == "processor")
-    assert pr["ranked"][0] == "gemini-4-neon@medium" and pr["differs"]
+    # unscored grok keeps first place; scored neon (99) overtakes scored hydrogen (1)
+    assert pr["ranked"][:3] == ["grok-4.7@high", "gemini-4-neon@medium", "gemini-4-hydrogen@high"] and pr["differs"]
 
 
 def test_propose_has_no_write_call():
