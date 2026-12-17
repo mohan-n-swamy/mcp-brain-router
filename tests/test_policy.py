@@ -90,13 +90,13 @@ async def _walk(cfg, role, *, orchestrator="claude", data_class=None, cwd="/tmp"
 
 @pytest.mark.parametrize("role,order", [
     ("simple", ["apple-fm", "gpt-oss:20b", "gemini-4-hydrogen-medium", "claude-haiku-5-5"]),
-    ("worker", ["gemini-4-hydrogen-high", "gemini-4-neon-medium", "agy-claude-sonnet-5-5-high", "claude-sonnet-5-5", "grok-4.7"]),
+    ("worker", ["grok-4.7", "gemini-4-hydrogen-high", "gemini-4-neon-medium", "agy-claude-sonnet-5-5-high", "claude-sonnet-5-5"]),
     ("coder", ["agy-claude-sonnet-5-5-high", "claude-sonnet-5-5", "gemini-4-neon-high", "agy-claude-opus-5-5-high", "claude-opus-5-5"]),
     ("adversary", ["claude-fable-5-2", "gemini-4-neon-xhigh", "claude-opus-5-5", "gemini-4-carbon-high", "grok-4.7"]),
     ("thinker", ["claude-fable-5-2", "gemini-4-neon-xhigh", "claude-opus-5-5", "gemini-4-carbon-high", "grok-4.7"]),
-    ("processor", ["gemini-4-hydrogen-high", "gemini-4-neon-medium", "agy-claude-sonnet-5-5-high", "claude-sonnet-5-5", "grok-4.7"]),
+    ("processor", ["grok-4.7", "gemini-4-hydrogen-high", "gemini-4-neon-medium", "agy-claude-sonnet-5-5-high", "claude-sonnet-5-5"]),
     ("writer", ["claude-fable-5-2", "claude-opus-5-5", "gemini-4-carbon-high"]),
-    ("explorer", ["claude-haiku-5-5", "grok-4.7", "gemini-4-hydrogen-high"]),
+    ("explorer", ["grok-4.7", "claude-haiku-5-5", "gemini-4-hydrogen-high"]),
     ("qa", ["gemini-4-carbon-high", "agy-claude-opus-5-5-high", "claude-opus-5-5", "gemini-4-neon-high"]),
 ])
 def test_d17_role_order(role, order):
@@ -357,22 +357,22 @@ async def test_walk_passes_failed_backends():
         calls.note("antigravity", prompt)
         return {"content": "   ", "usage": {}}  # empty answer: walk on
 
-    def claude(prompt, model, cwd=None, effort=None, **kw):
-        calls.note("claude", prompt)
-        raise BackendError("died", backend="anthropic-cli", failure_kind="process_error",
-                           elapsed_ms=200_000)
-
     def grok(prompt, model, effort=None, **kw):
         calls.note("grok", prompt)
+        raise BackendError("died", backend="grok", failure_kind="process_error",
+                           elapsed_ms=200_000)
+
+    def claude(prompt, model, cwd=None, effort=None, **kw):
+        calls.note("claude", prompt)
         return {"content": "built", "usage": None}
 
     with (patch.object(backends, "call_grok", side_effect=grok),
           patch.object(backends, "call_antigravity", side_effect=agy),
           patch.object(backends, "call_anthropic_agentic", side_effect=claude)):
         out = await _walk(_cfg(), "processor")
-    # both Gemini entries and agy-Claude are empty, Claude errors, Grok (the backup) answers.
-    assert out["tried"] == ["antigravity", "antigravity", "antigravity", "anthropic-cli", "grok"]
-    assert (out["backend"], out["model"], out["answer"]) == ("grok", "grok-4.7", "built")
+    # Grok errors, both Gemini entries and agy-Claude are empty, Claude (the last) answers.
+    assert out["tried"] == ["grok", "antigravity", "antigravity", "antigravity", "anthropic-cli"]
+    assert (out["backend"], out["model"], out["answer"]) == ("anthropic-cli", "claude-sonnet-5-5", "built")
 
 
 # D17: Fable then Opus both sit in thinker and adversary. A failed model skips
@@ -444,24 +444,25 @@ def test_deadlines():
 
 
 async def test_walk_stops_at_the_deadline():
+    def slow_grok(prompt, model, effort=None, **kw):
+        time.sleep(0.7)
+        raise BackendError("slow", backend="grok", failure_kind="process_error",
+                           elapsed_ms=200_000)  # not a fast flake: no same-provider retry
+
     def slow_agy(prompt, model, effort=None, **kw):
         time.sleep(0.7)
         raise BackendError("slow", backend="antigravity", failure_kind="process_error",
-                           elapsed_ms=200_000)  # not a fast flake: no same-provider retry
-
-    def slow_claude(prompt, model, cwd=None, effort=None, **kw):
-        time.sleep(0.7)
-        raise BackendError("slow", backend="anthropic-cli", failure_kind="process_error",
                            elapsed_ms=200_000)
 
-    grok = MagicMock(return_value={"content": "late", "usage": {}})
+    # claude-sonnet is the last candidate; the deadline must stop the walk before it.
+    claude = MagicMock(return_value={"content": "late", "usage": {}})
     with (patch.object(server, "deadline_seconds", lambda role: 1.5),
+          patch.object(backends, "call_grok", side_effect=slow_grok),
           patch.object(backends, "call_antigravity", side_effect=slow_agy),
-          patch.object(backends, "call_anthropic_agentic", side_effect=slow_claude),
-          patch.object(backends, "call_grok", grok)):
+          patch.object(backends, "call_anthropic_agentic", claude)):
         out = await _walk(_cfg(), "worker")
     assert out["failure_kind"] == "deadline_exceeded"
-    grok.assert_not_called()
+    claude.assert_not_called()
 
 
 # ── gpt-oss: cold skip, one generation at a time ────────────────────────────
