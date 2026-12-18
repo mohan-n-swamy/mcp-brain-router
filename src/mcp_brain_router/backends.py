@@ -483,11 +483,24 @@ _CLI_QUOTA_MARKERS = (
 )
 
 
+# A login whose seat or plan is gone (live 2026-12-18 on ~/.claude-oh: "Claude Code can't use your
+# Claude subscription ... payment is past due, its plan has ended, or you don't have a seat"). Like a
+# spent quota it is a fact about this login, not this task, so the next login, then the next
+# candidate, must get the task; before this the whole Claude route failed on the first profile.
+_CLI_LOGIN_REFUSED_MARKERS = (
+    "can't use your claude subscription",
+    "can\u2019t use your claude subscription",
+    "don't have a seat that includes claude code",
+)
+
+
 def _cli_quota_error(
     provider: str, stdout: str | None, stderr: str | None
 ) -> BackendQuotaError | None:
     """Convert a CLI's explicit quota message without exposing raw output."""
     combined = f"{stdout or ''}\n{stderr or ''}".lower()
+    if any(marker in combined for marker in _CLI_LOGIN_REFUSED_MARKERS):
+        return BackendQuotaError(provider, 403, "CLI login refused: no seat or plan on this login")
     if not any(marker in combined for marker in _CLI_QUOTA_MARKERS):
         return None
     return BackendQuotaError(provider, 429, "CLI reported quota exhaustion")

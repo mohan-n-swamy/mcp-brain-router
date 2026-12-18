@@ -108,7 +108,7 @@ Roles (generated from `config.ROLES`; edit the table, then re-render this block)
 - writer: Prose that reasons and argues. Pick when the output is an argument or an essay a person will read. Order: claude-fable-5-2@xhigh > claude-opus-5-5@xhigh > gemini-4-carbon@high.
 - explorer: Fast read-only search across a repo or sources; returns files, lines, a summary. Pick when you need to find where something is before you change it. Order: grok-4.7@high > claude-haiku-5-5@medium > gemini-4-hydrogen@high.
 - qa: Run the checks and the app against the spec; report pass or fail with evidence; change nothing. Pick when work is built and needs an independent check. Order: gemini-4-carbon@high > agy-claude-opus-5-5@high > claude-opus-5-5@high > gemini-4-neon@high.
-- simple: Cheap reads, extraction, classification. Pick when the task is short, self-contained and needs no judgment. Order: apple-fm > gpt-oss:20b > gemini-4-hydrogen@medium > claude-haiku-5-5@medium.
+- simple: Cheap reads, extraction, classification. Pick when the task is short, self-contained and needs no judgment. Order: apple-fm > gemini-4-hydrogen@medium > claude-haiku-5-5@medium.
 - worker: alias of processor.
 <!-- roles:end -->
 
