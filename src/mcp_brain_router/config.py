@@ -184,7 +184,7 @@ ROLES: Dict[str, RoleDef] = {r.name: r for r in (
           (("gemini-4-carbon", "high"), ("claude-opus-5-5", "high"), ("gemini-4-neon", "high")), 30 * 60,
           tools="write"),
     _role("simple", "Cheap reads, extraction, classification", "the task is short, self-contained and needs no judgment",
-          ("apple-fm", "gpt-oss:20b", ("gemini-4-hydrogen", "medium"), ("claude-haiku-5-5", "medium")), 120),
+          ("apple-fm", ("gemini-4-hydrogen", "medium"), ("claude-haiku-5-5", "medium")), 120),
 )}
 # `worker` is what skills and workflows call for volume jobs (research, classify,
 # summarise, bulk transform), so it keeps a cheap non-Claude-first order: processor.

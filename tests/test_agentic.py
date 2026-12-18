@@ -301,6 +301,32 @@ class TestSC6Argv:
         err = backends._cli_quota_error("Grok", "", message)
         assert isinstance(err, backends.BackendQuotaError)
 
+    def test_claude_login_refused_is_classified_so_the_next_login_gets_the_task(self):
+        # Live 2026-12-18, ~/.claude-oh: the CLI's own words when the seat or plan is gone.
+        refused = (
+            '{"type":"result","is_error":true,"stop_reason":"stop_sequence","result":"Claude Code '
+            "can't use your Claude subscription, usually because your organization's payment is "
+            "past due, its plan has ended, or you don't have a seat that includes Claude Code\"}"
+        )
+        err = backends._cli_quota_error("Anthropic", refused, "")
+        assert isinstance(err, backends.BackendQuotaError)
+        assert "login refused" in str(err)
+
+    def test_refused_orange_login_falls_back_to_the_personal_login(self, tmp_path, monkeypatch):
+        (tmp_path / ".claude-oh").mkdir()
+        (tmp_path / ".claude-oh" / ".credentials.json").write_text("{}")
+        monkeypatch.setenv("HOME", str(tmp_path))
+        monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+        monkeypatch.delenv("BRAIN_ROUTER_CLAUDE_PROFILES", raising=False)
+        refused = MagicMock(returncode=1, stderr="", stdout=(
+            '{"type":"result","is_error":true,"result":"Claude Code can\'t use your Claude subscription"}'))
+        ok = MagicMock(returncode=0, stderr="", stdout="ok")
+        with patch("mcp_brain_router.backends._run_provider", side_effect=[refused, ok]) as mrun:
+            out = backends.call_anthropic_agentic("do Y", "claude-sonnet-5-5")
+        dirs = [c.kwargs["env"].get("CLAUDE_CONFIG_DIR") for c in mrun.call_args_list]
+        assert dirs == [str(tmp_path / ".claude-oh"), str(tmp_path / ".claude")]
+        assert out["content"]
+
 
 # ============================================================================
 # SC-1 (offline): dispatch

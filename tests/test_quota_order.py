@@ -247,7 +247,7 @@ def test_local_slots_keep_their_exact_index():
     assert why.startswith("anthropic moved last:")
 
     simple, why = models("simple", {"antigravity": Q(weekly=95)})
-    assert simple == ["apple-fm", "gpt-oss:20b", "claude-haiku-5-5", "gemini-4-hydrogen"]
+    assert simple == ["apple-fm", "claude-haiku-5-5", "gemini-4-hydrogen"]
     assert why.startswith("antigravity moved last:")
 
 
