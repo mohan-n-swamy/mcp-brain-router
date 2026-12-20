@@ -43,3 +43,13 @@ mcp-brain-router roles
 ```bash
 mcp-brain-router-install
 ```
+
+### 3. Dry-run the quota pacing and run its guard
+
+```bash
+mcp-brain-router pace --role explorer --role thinker      # today's lanes, pace and each role's order; no model call
+mcp-brain-router pace --check                             # sync the quota file, write the heartbeat; exit 1 when red
+```
+
+`quota.pace_order` (pure) applies the rule after `quota.reorder`: `pace = days_left / period_days * 100`; `pct_left < pace` moves the lane last (the one furthest over pace at the very end); `pct_left < BRAIN_ROUTER_QUOTA_FLOOR_PCT` drops it, unless no eligible slot would remain (then it stays, is logged as a warning and recorded in the delegation log as `pacing.only_lane`). Status-line caches (`quota.read`) fill claude, agy, gemini and grok when their reading is newer than the file's entry; the file is the home for any lane without a poller. An entry keeps routing until its `resets_at` passes (a past reset or a malformed entry is missing data); `quota.check` goes red when an entry is older than `BRAIN_ROUTER_QUOTA_STALE_H`, or when a lane under the floor was still used since it first read under it (`skip_since`, carried across status-line overwrites; an outside writer should keep that key; delegation log), and writes `brain-router-quota.json` to `BRAIN_ROUTER_HEARTBEAT_DIR`.
+

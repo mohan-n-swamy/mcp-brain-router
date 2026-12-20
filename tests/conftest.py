@@ -44,3 +44,14 @@ def _quota_files_in_tmp(tmp_path, monkeypatch):
     from mcp_brain_router import quota
 
     monkeypatch.setattr(quota, "STATE_DIR", tmp_path / "no-quota-state")
+
+
+@pytest.fixture(autouse=True)
+def _quota_in_tmp(tmp_path, monkeypatch):
+    """Pacing reads a quota file, the status-line caches and writes an ops heartbeat: never the LIVE ones."""
+    from mcp_brain_router import quota
+
+    monkeypatch.setattr(quota, "PACING_FILE", tmp_path / "quota.json", raising=False)
+    monkeypatch.setattr(quota, "STATE_DIR", tmp_path / "no-state")
+    monkeypatch.setattr(quota, "HEARTBEAT_DIR", tmp_path / "heartbeat", raising=False)
+    monkeypatch.setattr(quota, "_warned", set(), raising=False)
