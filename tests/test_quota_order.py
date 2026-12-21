@@ -68,11 +68,11 @@ def test_pace():
 
 def test_pace_simple_moves_a_remote_when_it_leads():
     order, why = models("explorer", {"anthropic": Q(weekly=80, left_days=4), "antigravity": Q(weekly=1, left_days=6)})
-    # explorer is grok, haiku, hydrogen: grok leads with no reading, so nothing yields
-    assert order == ["grok-4.7", "claude-haiku-5-5", "gemini-4-hydrogen"] and why is None
+    # explorer is grok, haiku, helium: grok leads with no reading, so nothing yields
+    assert order == ["grok-4.7", "claude-haiku-5-5", "gemini-helium"] and why is None
     # grok ahead of pace yields first place to the on-pace antigravity entry
     order, why = models("explorer", {"grok": Q(weekly=80, left_days=4), "antigravity": Q(weekly=1, left_days=6)})
-    assert order == ["gemini-4-hydrogen", "grok-4.7", "claude-haiku-5-5"] and "grok yields" in why
+    assert order == ["gemini-helium", "grok-4.7", "claude-haiku-5-5"] and "grok yields" in why
     order, why = models("processor", {"grok": Q(weekly=80, left_days=4), "anthropic": Q(weekly=5, left_days=6)})
     assert order[0] == "claude-sonnet-5-5" and "grok yields" in why
 
@@ -247,7 +247,7 @@ def test_local_slots_keep_their_exact_index():
     assert why.startswith("anthropic moved last:")
 
     simple, why = models("simple", {"antigravity": Q(weekly=95)})
-    assert simple == ["apple-fm", "claude-haiku-5-5", "gemini-4-hydrogen"]
+    assert simple == ["apple-fm", "claude-haiku-5-5", "gemini-helium"]
     assert why.startswith("antigravity moved last:")
 
 

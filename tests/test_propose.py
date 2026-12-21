@@ -33,14 +33,14 @@ def test_unscored_candidate_keeps_its_place_and_models_without_rows_are_flagged(
 
 
 def test_rule_can_disagree_and_volume_roles_skip_the_top_thinker_model():
-    rows = [_row("gemini-4-hydrogen", "xhigh", 10, "aa_index_v5"), _row("claude-haiku-5-5", "medium", 90)]
+    rows = [_row("gemini-helium", "xhigh", 10, "aa_index_v5"), _row("claude-haiku-5-5", "medium", 90)]
     ex = next(r for r in propose.propose(rows)["roles"] if r["role"] == "explorer")
-    # grok@high and hydrogen@high are unscored: each keeps its place
-    assert ex["ranked"] == ["grok-4.7@high", "claude-haiku-5-5@medium", "gemini-4-hydrogen@high"]
-    rows = [_row("gemini-4-hydrogen", "high", 1), _row("gemini-4-neon", "medium", 99)]
+    # grok@high and helium@high are unscored: each keeps its place
+    assert ex["ranked"] == ["grok-4.7@high", "claude-haiku-5-5@medium", "gemini-helium@high"]
+    rows = [_row("gemini-helium", "high", 1), _row("gemini-4-neon", "medium", 99)]
     pr = next(r for r in propose.propose(rows)["roles"] if r["role"] == "processor")
-    # unscored grok keeps first place; scored neon (99) overtakes scored hydrogen (1)
-    assert pr["ranked"][:3] == ["grok-4.7@high", "gemini-4-neon@medium", "gemini-4-hydrogen@high"] and pr["differs"]
+    # unscored grok keeps first place; scored neon (99) overtakes scored helium (1)
+    assert pr["ranked"][:3] == ["grok-4.7@high", "gemini-4-neon@medium", "gemini-helium@high"] and pr["differs"]
 
 
 def test_propose_has_no_write_call():
