@@ -156,6 +156,10 @@ _TOP = (("claude-fable-5-2", "max"), ("gemini-4-neon", "xhigh"), ("claude-opus-5
 # Ollama keep their turn.
 # Grok first for routine roles (processor/worker, explorer; simple keeps free local models first): Mohan, 2026-12-17,
 # "max out grok for routine tasks".
+# Gemini Helium (2026-12-21): replaces Gemini 4 Hydrogen in worker/routine roles
+# (processor, explorer, simple). Neon and Carbon stay in thinker/adversary/coder/
+# writer/qa (and processor step-up fallback) where frontier accuracy and lower
+# hallucination rate matter more than worker-tier efficiency.
 # Claude floors (Mohan, 2026-11-26): coder, processor/worker and qa run Claude at
 # high, so the Ultra route (agy, capped at high) is eligible and goes first; writer,
 # thinker and adversary keep xhigh/max, so they reach direct Claude only. A Claude
@@ -170,21 +174,21 @@ ROLES: Dict[str, RoleDef] = {r.name: r for r in (
           (("claude-sonnet-5-5", "high"), ("gemini-4-neon", "high"), ("claude-opus-5-5", "high")),
           tools="write"),
     _role("processor", "Transform and synthesise documents at volume", "many or long documents go in, one result comes out",
-          (("grok-4.7", "high"), ("gemini-4-hydrogen", "high"), ("gemini-4-neon", "medium"),
+          (("grok-4.7", "high"), ("gemini-helium", "high"), ("gemini-4-neon", "medium"),
            ("claude-sonnet-5-5", "high")), tools="read"),
     _role("writer", "Prose that reasons and argues", "the output is an argument or an essay a person will read",
           (("claude-fable-5-2", "xhigh"), ("claude-opus-5-5", "xhigh"), ("gemini-4-carbon", "high")),
           30 * 60, tools="read"),
     _role("explorer", "Fast read-only search across a repo or sources; returns files, lines, a summary",
           "you need to find where something is before you change it",
-          (("grok-4.7", "high"), ("claude-haiku-5-5", "medium"), ("gemini-4-hydrogen", "high")),
+          (("grok-4.7", "high"), ("claude-haiku-5-5", "medium"), ("gemini-helium", "high")),
           tools="read"),
     _role("qa", "Run the checks and the app against the spec; report pass or fail with evidence; change nothing",
           "work is built and needs an independent check",
           (("gemini-4-carbon", "high"), ("claude-opus-5-5", "high"), ("gemini-4-neon", "high")), 30 * 60,
           tools="write"),
     _role("simple", "Cheap reads, extraction, classification", "the task is short, self-contained and needs no judgment",
-          ("apple-fm", ("gemini-4-hydrogen", "medium"), ("claude-haiku-5-5", "medium")), 120),
+          ("apple-fm", ("gemini-helium", "medium"), ("claude-haiku-5-5", "medium")), 120),
 )}
 # `worker` is what skills and workflows call for volume jobs (research, classify,
 # summarise, bulk transform), so it keeps a cheap non-Claude-first order: processor.

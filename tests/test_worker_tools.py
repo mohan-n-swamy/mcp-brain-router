@@ -513,9 +513,9 @@ def test_explorer_order_and_antigravity_absolute_path_prompt(tmp_path):
     assert [(s.model, s.level) for s in ROLES["explorer"].slots] == [
         ("grok-4.7", "high"),
         ("claude-haiku-5-5", "medium"),
-        ("gemini-4-hydrogen", "high"),
+        ("gemini-helium", "high"),
     ]
-    assert DEFAULT_ROLES["explorer"] == ["grok-4.7", "claude-haiku-5-5", "gemini-4-hydrogen-high"]
+    assert DEFAULT_ROLES["explorer"] == ["grok-4.7", "claude-haiku-5-5", "gemini-helium-high"]
 
     real_dir = os.path.realpath(tmp_path)
     for tools in ("read", "write"):

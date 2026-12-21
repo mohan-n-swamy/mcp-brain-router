@@ -89,14 +89,14 @@ async def _walk(cfg, role, *, orchestrator="claude", data_class=None, cwd="/tmp"
 # ── Role orders (D5) ────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("role,order", [
-    ("simple", ["apple-fm", "gemini-4-hydrogen-medium", "claude-haiku-5-5"]),  # gpt-oss removed (Mohan, 2026-12-18)
-    ("worker", ["grok-4.7", "gemini-4-hydrogen-high", "gemini-4-neon-medium", "agy-claude-sonnet-5-5-high", "claude-sonnet-5-5"]),
+    ("simple", ["apple-fm", "gemini-helium-medium", "claude-haiku-5-5"]),  # gpt-oss removed (Mohan, 2026-12-18); Helium replaces Hydrogen (2026-12-21)
+    ("worker", ["grok-4.7", "gemini-helium-high", "gemini-4-neon-medium", "agy-claude-sonnet-5-5-high", "claude-sonnet-5-5"]),
     ("coder", ["agy-claude-sonnet-5-5-high", "claude-sonnet-5-5", "gemini-4-neon-high", "agy-claude-opus-5-5-high", "claude-opus-5-5"]),
     ("adversary", ["claude-fable-5-2", "gemini-4-neon-xhigh", "claude-opus-5-5", "gemini-4-carbon-high", "grok-4.7"]),
     ("thinker", ["claude-fable-5-2", "gemini-4-neon-xhigh", "claude-opus-5-5", "gemini-4-carbon-high", "grok-4.7"]),
-    ("processor", ["grok-4.7", "gemini-4-hydrogen-high", "gemini-4-neon-medium", "agy-claude-sonnet-5-5-high", "claude-sonnet-5-5"]),
+    ("processor", ["grok-4.7", "gemini-helium-high", "gemini-4-neon-medium", "agy-claude-sonnet-5-5-high", "claude-sonnet-5-5"]),
     ("writer", ["claude-fable-5-2", "claude-opus-5-5", "gemini-4-carbon-high"]),
-    ("explorer", ["grok-4.7", "claude-haiku-5-5", "gemini-4-hydrogen-high"]),
+    ("explorer", ["grok-4.7", "claude-haiku-5-5", "gemini-helium-high"]),
     ("qa", ["gemini-4-carbon-high", "agy-claude-opus-5-5-high", "claude-opus-5-5", "gemini-4-neon-high"]),
 ])
 def test_d17_role_order(role, order):
@@ -496,14 +496,14 @@ async def test_gpt_oss_cold_skips_without_waiting():
 
 
 async def test_fm_down_means_gemini_then_haiku():
-    """D17 after gpt-oss left the simple role (Mohan, 2026-12-18): fm, then gemini-4-hydrogen-medium, then Haiku; ollama is never tried."""
+    """D17 after gpt-oss left simple (2026-12-18) and Helium replaced Hydrogen (2026-12-21): fm, then gemini-helium-medium, then Haiku; ollama is never tried."""
     fm_down = BackendError("mini down", backend="apple-fm", failure_kind="unreachable", elapsed_ms=5)
     with (patch.object(backends, "call_fm", side_effect=fm_down),
           patch.object(backends, "call_antigravity",
                        return_value={"content": "label_b", "usage": None})):
         gem = await _walk(_cfg(), "simple")
     assert gem["tried"] == ["apple-fm", "antigravity"]
-    assert gem["model"] == "gemini-4-hydrogen-medium"
+    assert gem["model"] == "gemini-helium-medium"
     agy_down = BackendError("down", backend="antigravity", failure_kind="process_error",
                             elapsed_ms=200_000)
     with (patch.object(backends, "call_fm", side_effect=fm_down),

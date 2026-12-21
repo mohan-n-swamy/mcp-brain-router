@@ -86,10 +86,10 @@ def _agy_timeout():
 
 async def test_transient_keeps_sibling():
     """A timeout on one Antigravity model still reaches the next Antigravity model."""
-    f = Fakes({"grok-4.7": _grok_skipped(), "gemini-4-hydrogen-high": _agy_timeout()})
+    f = Fakes({"grok-4.7": _grok_skipped(), "gemini-helium-high": _agy_timeout()})
     out = await _run(f, "processor")
     assert out["model"] == "gemini-4-neon-medium" and out["provider"] == "antigravity"
-    assert [m for m, _ in f.calls] == ["grok-4.7", "gemini-4-hydrogen-high", "gemini-4-neon-medium", "gemini-4-neon-medium"]
+    assert [m for m, _ in f.calls] == ["grok-4.7", "gemini-helium-high", "gemini-4-neon-medium", "gemini-4-neon-medium"]
     assert [k for _, k in f.calls] == ["real", "real", "ping", "real"]
 
 
@@ -215,20 +215,20 @@ async def test_fast_failure_retries_the_model_without_pinging_itself():
             return BackendError("blip", backend="antigravity", failure_kind="process_error", elapsed_ms=200)
         return "answer"
 
-    f = Fakes({"grok-4.7": _grok_skipped(), "gemini-4-hydrogen-high": flaky})
+    f = Fakes({"grok-4.7": _grok_skipped(), "gemini-helium-high": flaky})
     out = await _run(f, "processor")
-    assert out["model"] == "gemini-4-hydrogen-high"
-    assert f.calls == [("grok-4.7", "real"), ("gemini-4-hydrogen-high", "real"), ("gemini-4-hydrogen-high", "real")]
+    assert out["model"] == "gemini-helium-high"
+    assert f.calls == [("grok-4.7", "real"), ("gemini-helium-high", "real"), ("gemini-helium-high", "real")]
 
 
 async def test_a_non_outage_failure_does_not_mark_the_model_down():
     """A bad argument or a prompt-specific error says nothing about the model being up."""
     f = Fakes({"grok-4.7": _grok_skipped(),
-               "gemini-4-hydrogen-high": BackendError("bad", backend="antigravity",
+               "gemini-helium-high": BackendError("bad", backend="antigravity",
                                                       failure_kind="validation_error", elapsed_ms=90_000)})
     out = await _run(f, "processor")
     assert out["model"] == "gemini-4-neon-medium"
-    assert ping.fresh("gemini-4-hydrogen-high") is None
+    assert ping.fresh("gemini-helium-high") is None
     assert ("gemini-4-neon-medium", "ping") not in f.calls  # the provider was never suspect
 
 
