@@ -76,7 +76,7 @@ def test_reordering_never_crosses_a_family():
 
 def test_reorder_reports_the_family_note():
     q = {"antigravity": Q(80, 6), "anthropic": Q(10, 1)}
-    new, why = quota.reorder(ROLES["coder"].slots, q, "coder", NOW)
+    new, why = quota.reorder(run("claude-sonnet-5-5"), q, "coder", NOW)
     assert new[0].id == "claude-sonnet-5-5" and why and "claude-sonnet-5-5:" in why
 
 

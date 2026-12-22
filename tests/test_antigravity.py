@@ -228,7 +228,7 @@ def test_adversary_start_per_caller(monkeypatch):
     # A Grok caller whose Fable failed gets Neon, then Opus.
     g = resolve_role(Role.ADVERSARY, "grok", _cfg(), mode="agentic",
                      skip_models=["claude-fable-5-2", "gemini-4-neon-xhigh"])
-    assert g.model == "claude-opus-5-5"
+    assert g.model == "claude-opus-5-6"
 
 
 def test_coder_first_entry_is_agy_sonnet_then_sonnet_then_neon():
@@ -236,8 +236,8 @@ def test_coder_first_entry_is_agy_sonnet_then_sonnet_then_neon():
     assert (a.model, a.backend) == ("agy-claude-sonnet-5-5-high", "antigravity")
     skip = ["agy-claude-sonnet-5-5-high"]
     b = resolve_role(Role.CODER, "claude", _cfg(), skip_models=skip, mode="agentic")
-    assert (b.model, b.backend) == ("claude-sonnet-5-5", "anthropic-cli")
-    c = resolve_role(Role.CODER, "claude", _cfg(), skip_models=skip + ["claude-sonnet-5-5"], mode="agentic")
+    assert (b.model, b.backend) == ("claude-sonnet-5-6", "anthropic-cli")
+    c = resolve_role(Role.CODER, "claude", _cfg(), skip_models=skip + ["claude-sonnet-5-6"], mode="agentic")
     assert (c.model, c.backend) == ("gemini-4-neon-high", "antigravity")
 
 
