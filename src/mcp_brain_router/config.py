@@ -137,7 +137,7 @@ def _role(name, job, pick_when, slots, deadline_s=15 * 60, tools="none") -> Role
     return RoleDef(name, job, pick_when, tuple(r for s in slots for r in _expand(s)), tools, deadline_s)
 
 
-_TOP = (("claude-fable-5-2", "max"), ("gemini-4-neon", "xhigh"), ("claude-opus-5-5", "max"),
+_TOP = (("claude-fable-5-2", "max"), ("gemini-4-neon", "xhigh"), ("claude-opus-5-6", "max"),
         ("gemini-4-carbon", "high"), ("grok-4.7", "xhigh"))
 
 # THE definition of the roles, in one place: every order, job text, deadline and
@@ -164,6 +164,13 @@ _TOP = (("claude-fable-5-2", "max"), ("gemini-4-neon", "xhigh"), ("claude-opus-5
 # high, so the Ultra route (agy, capped at high) is eligible and goes first; writer,
 # thinker and adversary keep xhigh/max, so they reach direct Claude only. A Claude
 # caller's adversary never gets an agy-claude route anyway (router._same_brain, A28).
+# Claude 5.6 (2026-12-22): Anthropic released claude-opus-5-6 and claude-sonnet-5-6
+# at the same prices as 5.5 ($4/$20 and $2/$10 MTok, 1M ctx / 128K out). Direct
+# Claude CLI slots upgrade to 5.6 everywhere (thinker, adversary, writer, coder,
+# processor, qa). agy 1.6.1 only serves Claude 5.5, so agy-claude-*-5-5@high stays
+# first in coder/processor/qa to preserve Ultra quota (separate from 5.6 in FAMILIES
+# since 5.5 != 5.6). Note: 5.6 biology/cyber/crypto/pretraining safeguards may route
+# risky queries to older models server-side.
 
 ROLES: Dict[str, RoleDef] = {r.name: r for r in (
     _role("thinker", "Plan, decide, design", "the answer is a decision, a plan or a design", _TOP, 30 * 60,
@@ -171,13 +178,14 @@ ROLES: Dict[str, RoleDef] = {r.name: r for r in (
     _role("adversary", "Review from a different provider than the author",
           "you need a second opinion on work another model wrote", _TOP, 30 * 60, tools="read"),
     _role("coder", "Scoped multi-file code changes", "the task changes code in a bounded set of files",
-          (("claude-sonnet-5-5", "high"), ("gemini-4-neon", "high"), ("claude-opus-5-5", "high")),
+          (("agy-claude-sonnet-5-5", "high"), ("claude-sonnet-5-6", "high"), ("gemini-4-neon", "high"),
+           ("agy-claude-opus-5-5", "high"), ("claude-opus-5-6", "high")),
           tools="write"),
     _role("processor", "Transform and synthesise documents at volume", "many or long documents go in, one result comes out",
           (("grok-4.7", "high"), ("gemini-helium", "high"), ("gemini-4-neon", "medium"),
-           ("claude-sonnet-5-5", "high")), tools="read"),
+           ("agy-claude-sonnet-5-5", "high"), ("claude-sonnet-5-6", "high")), tools="read"),
     _role("writer", "Prose that reasons and argues", "the output is an argument or an essay a person will read",
-          (("claude-fable-5-2", "xhigh"), ("claude-opus-5-5", "xhigh"), ("gemini-4-carbon", "high")),
+          (("claude-fable-5-2", "xhigh"), ("claude-opus-5-6", "xhigh"), ("gemini-4-carbon", "high")),
           30 * 60, tools="read"),
     _role("explorer", "Fast read-only search across a repo or sources; returns files, lines, a summary",
           "you need to find where something is before you change it",
@@ -185,7 +193,8 @@ ROLES: Dict[str, RoleDef] = {r.name: r for r in (
           tools="read"),
     _role("qa", "Run the checks and the app against the spec; report pass or fail with evidence; change nothing",
           "work is built and needs an independent check",
-          (("gemini-4-carbon", "high"), ("claude-opus-5-5", "high"), ("gemini-4-neon", "high")), 30 * 60,
+          (("gemini-4-carbon", "high"), ("agy-claude-opus-5-5", "high"), ("claude-opus-5-6", "high"),
+           ("gemini-4-neon", "high")), 30 * 60,
           tools="write"),
     _role("simple", "Cheap reads, extraction, classification", "the task is short, self-contained and needs no judgment",
           ("apple-fm", ("gemini-helium", "medium"), ("claude-haiku-5-5", "medium")), 120),
