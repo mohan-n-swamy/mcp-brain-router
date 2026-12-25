@@ -139,6 +139,9 @@ def _role(name, job, pick_when, slots, deadline_s=15 * 60, tools="none") -> Role
 
 _TOP = (("claude-fable-5-2", "max"), ("gemini-4-neon", "xhigh"), ("claude-opus-5-6", "max"),
         ("gemini-4-carbon", "high"), ("grok-4.7", "xhigh"))
+# Thinker alone runs Opus 5.6 first (Mohan, 2026-12-25); adversary keeps _TOP.
+_THINKER = (("claude-opus-5-6", "max"), ("claude-fable-5-2", "max"), ("gemini-4-neon", "xhigh"),
+            ("gemini-4-carbon", "high"), ("grok-4.7", "xhigh"))
 
 # THE definition of the roles, in one place: every order, job text, deadline and
 # every string a caller reads (tool description, refusal, README block) comes from
@@ -173,7 +176,7 @@ _TOP = (("claude-fable-5-2", "max"), ("gemini-4-neon", "xhigh"), ("claude-opus-5
 # risky queries to older models server-side.
 
 ROLES: Dict[str, RoleDef] = {r.name: r for r in (
-    _role("thinker", "Plan, decide, design", "the answer is a decision, a plan or a design", _TOP, 30 * 60,
+    _role("thinker", "Plan, decide, design", "the answer is a decision, a plan or a design", _THINKER, 30 * 60,
           tools="read"),
     _role("adversary", "Review from a different provider than the author",
           "you need a second opinion on work another model wrote", _TOP, 30 * 60, tools="read"),

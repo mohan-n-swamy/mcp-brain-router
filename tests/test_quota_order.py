@@ -35,7 +35,7 @@ def models(role, quota_dict, name=None):
 def test_ninety_moves_to_end():
     for q in (Q(weekly=93), Q(five=90, weekly=10)):
         order, why = models("thinker", {"anthropic": q})
-        assert order == ["gemini-4-neon", "gemini-4-carbon", "grok-4.7", "claude-fable-5-2", "claude-opus-5-6"]
+        assert order == ["gemini-4-neon", "gemini-4-carbon", "grok-4.7", "claude-opus-5-6", "claude-fable-5-2"]
         assert why.startswith("anthropic moved last:")
     # 89 is not enough
     assert models("thinker", {"anthropic": Q(weekly=89, five=89)}) == ([s.model for s in ROLES["thinker"].slots], None)
@@ -174,7 +174,7 @@ async def test_reports_reorder():
     assert out["model"].startswith("gemini-4-neon")
     assert out["quota_note"] == "anthropic moved last: weekly 93% used"
     out = await Calls().walk("thinker", {"anthropic": Q(weekly=40)})  # nothing changed: no note
-    assert "quota_note" not in out and out["model"] == "claude-fable-5-2"
+    assert "quota_note" not in out and out["model"] == "claude-opus-5-6"
     # a failed walk carries the note too
     from mcp_brain_router.backends import BackendError
 

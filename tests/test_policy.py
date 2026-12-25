@@ -93,7 +93,7 @@ async def _walk(cfg, role, *, orchestrator="claude", data_class=None, cwd="/tmp"
     ("worker", ["grok-4.7", "gemini-helium-high", "gemini-4-neon-medium", "agy-claude-sonnet-5-5-high", "claude-sonnet-5-6"]),
     ("coder", ["agy-claude-sonnet-5-5-high", "claude-sonnet-5-6", "gemini-4-neon-high", "agy-claude-opus-5-5-high", "claude-opus-5-6"]),
     ("adversary", ["claude-fable-5-2", "gemini-4-neon-xhigh", "claude-opus-5-6", "gemini-4-carbon-high", "grok-4.7"]),
-    ("thinker", ["claude-fable-5-2", "gemini-4-neon-xhigh", "claude-opus-5-6", "gemini-4-carbon-high", "grok-4.7"]),
+    ("thinker", ["claude-opus-5-6", "claude-fable-5-2", "gemini-4-neon-xhigh", "gemini-4-carbon-high", "grok-4.7"]),
     ("processor", ["grok-4.7", "gemini-helium-high", "gemini-4-neon-medium", "agy-claude-sonnet-5-5-high", "claude-sonnet-5-6"]),
     ("writer", ["claude-fable-5-2", "claude-opus-5-6", "gemini-4-carbon-high"]),
     ("explorer", ["grok-4.7", "claude-haiku-5-5", "gemini-helium-high"]),
@@ -400,7 +400,7 @@ async def test_failed_fable_falls_to_neon_then_opus():
         "died", backend="anthropic-cli", failure_kind="process_error", elapsed_ms=200_000))
     with (patch.object(backends, "call_anthropic_agentic", side_effect=claude),
           patch.object(backends, "call_antigravity", side_effect=agy)):
-        out = await _walk(_cfg(), "thinker", orchestrator="grok")
+        out = await _walk(_cfg(), "adversary", orchestrator="grok")
     assert seen == ["claude-fable-5-2", "gemini-4-neon-xhigh", "claude-opus-5-6"]
     assert out["model"] == "claude-opus-5-6"
     assert out["tried"] == ["anthropic-cli", "antigravity", "anthropic-cli"]
@@ -417,7 +417,7 @@ async def test_claude_quota_marks_fable_only_and_opus_is_pinged():
     with (patch.object(backends, "call_anthropic_agentic", side_effect=claude),
           patch.object(backends, "call_antigravity", side_effect=agy),
           patch.object(backends, "call_grok", side_effect=grok)):
-        out = await _walk(_cfg(), "thinker", orchestrator="grok")
+        out = await _walk(_cfg(), "adversary", orchestrator="grok")
     # A quota stop marks Fable only: Opus is pinged (it answers), then runs.
     assert seen == ["claude-fable-5-2", "gemini-4-neon-xhigh", "claude-opus-5-6", "claude-opus-5-6"]
     assert out["model"] == "claude-opus-5-6"
