@@ -230,8 +230,8 @@ def render_roles() -> str:
 
 
 # The Codex models a host [model_overrides] adversarial entry may name: the
-# ChatGPT login refuses the rest (D5, tested 2026-11-06).
-CODEX_MODELS = ("gpt-6.1-sol",)
+# ChatGPT login refuses the rest (D5, probed 2026-12-25).
+CODEX_MODELS = ("gpt-6-luna",)
 
 
 def ensure_config_dir() -> Path:

@@ -104,7 +104,7 @@ def ask_enable_codex() -> bool:
 
     try:
         response = input(
-            f"{Color.YELLOW}Enable Codex adversarial backend (gpt-6.1-sol default)? [y/N]: {Color.RESET}"
+            f"{Color.YELLOW}Enable Codex adversarial backend (gpt-6-luna default)? [y/N]: {Color.RESET}"
         ).strip().lower()
     except (KeyboardInterrupt, EOFError):
         print("\n" + Color.RED + "Installation cancelled." + Color.RESET)
@@ -114,16 +114,16 @@ def ask_enable_codex() -> bool:
 
 
 def prompt_codex_model() -> str:
-    """Prompt for Codex model name (default: gpt-6.1-sol, the one the ChatGPT login takes)."""
+    """Prompt for Codex model name (default: gpt-6-luna, the one the ChatGPT login takes)."""
     try:
         model = input(
-            f"{Color.YELLOW}Codex model name [gpt-6.1-sol]: {Color.RESET}"
+            f"{Color.YELLOW}Codex model name [gpt-6-luna]: {Color.RESET}"
         ).strip()
     except (KeyboardInterrupt, EOFError):
         print("\n" + Color.RED + "Installation cancelled." + Color.RESET)
         sys.exit(1)
 
-    return model or "gpt-6.1-sol"
+    return model or "gpt-6-luna"
 
 
 def detect_headroom_proxy() -> Optional[str]:
@@ -382,7 +382,7 @@ def run_smoke_test(
 
     # Test Codex (if enabled)
     if codex_enabled:
-        results["Codex"] = _test_backend_codex(codex_model or "gpt-6.1-sol")
+        results["Codex"] = _test_backend_codex(codex_model or "gpt-6-luna")
 
     return results
 
@@ -430,7 +430,7 @@ def _test_backend_deepseek(api_key: str, headroom_url: Optional[str]) -> bool:
         return False
 
 
-def _test_backend_codex(model: str = "gpt-6.1-sol") -> bool:
+def _test_backend_codex(model: str = "gpt-6-luna") -> bool:
     """Test Codex CLI availability."""
     try:
         start = time.time()
