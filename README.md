@@ -101,7 +101,7 @@ delegate(role="adversary", orchestrator="codex", mode="agentic", cwd="/abs/repo"
 Roles (generated from `config.ROLES`; edit the table, then re-render this block):
 
 <!-- roles:start -->
-- thinker: Plan, decide, design. Pick when the answer is a decision, a plan or a design. Order: claude-fable-5-2@max > gemini-4-neon@xhigh > claude-opus-5-6@max > gemini-4-carbon@high > grok-4.7@xhigh.
+- thinker: Plan, decide, design. Pick when the answer is a decision, a plan or a design. Order: claude-opus-5-6@max > claude-fable-5-2@max > gemini-4-neon@xhigh > gemini-4-carbon@high > grok-4.7@xhigh.
 - adversary: Review from a different provider than the author. Pick when you need a second opinion on work another model wrote. Order: claude-fable-5-2@max > gemini-4-neon@xhigh > claude-opus-5-6@max > gemini-4-carbon@high > grok-4.7@xhigh.
 - coder: Scoped multi-file code changes. Pick when the task changes code in a bounded set of files. Order: agy-claude-sonnet-5-5@high > claude-sonnet-5-6@high > gemini-4-neon@high > agy-claude-opus-5-5@high > claude-opus-5-6@high.
 - processor: Transform and synthesise documents at volume. Pick when many or long documents go in, one result comes out. Order: grok-4.7@high > gemini-helium@high > gemini-4-neon@medium > agy-claude-sonnet-5-5@high > claude-sonnet-5-6@high.

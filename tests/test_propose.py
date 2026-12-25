@@ -53,7 +53,7 @@ def test_table_uses_real_slots_and_threshold_uses_lowest_scored_slot(monkeypatch
     fake_roles = {
         "thinker": ROLES["thinker"],
         "processor": RoleDef("processor", "", "", (Slot("claude-sonnet-5-5", "high"),
-                                                   Slot("claude-fable-5-2", "max")), False, 60),
+                                                   Slot("claude-opus-5-6", "max")), False, 60),
         "writer": RoleDef("writer", "", "", (Slot("claude-opus-5-5", "high"),
                                              Slot("claude-sonnet-5-5", "high"),
                                              Slot("apple-fm")), False, 60),
@@ -63,7 +63,7 @@ def test_table_uses_real_slots_and_threshold_uses_lowest_scored_slot(monkeypatch
             _row("grok-4.7", "high", 50)]
     p = propose.propose(rows)
     pr = next(r for r in p["roles"] if r["role"] == "processor")
-    assert pr["table"] == ["claude-sonnet-5-5@high", "claude-fable-5-2@max"]
+    assert pr["table"] == ["claude-sonnet-5-5@high", "claude-opus-5-6@max"]
     assert pr["ranked"] == ["claude-sonnet-5-5@high"]
     assert pr["differs"] is True
     wr = next(r for r in p["roles"] if r["role"] == "writer")
