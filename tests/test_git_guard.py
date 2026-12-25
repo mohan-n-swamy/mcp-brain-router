@@ -161,6 +161,28 @@ def test_provider_dirs_cannot_precede_shim(tmp_path, monkeypatch):
     assert "/opt/fake/bin" in parts
 
 
+def test_existing_shim_is_kept_when_rewrite_is_denied(tmp_path, monkeypatch):
+    """A correct shim must stand even if the temp write raises (seatbelt)."""
+    dest = tmp_path / "guard-bin"
+    installed = guard.install_shim(dest, REAL_GIT)
+
+    def boom(self, *args, **kwargs):
+        raise OSError("seatbelt denied")
+
+    monkeypatch.setattr(Path, "write_text", boom)
+    again = guard.install_shim(dest, REAL_GIT)
+    assert again == installed
+    assert f"REAL_GIT = {REAL_GIT!r}" in again.read_text()
+    assert not list(dest.glob(".git.*"))
+
+
+def test_find_real_git_skips_our_shim(tmp_path, monkeypatch):
+    dest = tmp_path / "guard-bin"
+    guard.install_shim(dest, REAL_GIT)
+    monkeypatch.setenv("PATH", str(dest))
+    assert guard.find_real_git() == REAL_GIT
+
+
 def test_which_git_in_job_env_is_the_shim(tmp_path, monkeypatch):
     import shutil
     monkeypatch.setenv("BRAIN_ROUTER_STATE_DIR", str(tmp_path / "state"))
