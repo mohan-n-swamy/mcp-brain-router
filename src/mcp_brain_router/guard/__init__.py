@@ -23,30 +23,94 @@ def _state_dir() -> Path:
     return Path(env) if env else Path.home() / ".local" / "state" / "mcp-brain-router"
 
 
+def _is_our_shim(path: str) -> bool:
+    """True when `path` is this guard's script, so it can never be baked as REAL_GIT."""
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            head = fh.read(800)
+    except OSError:
+        return False
+    return "Brain Router jobs" in head and "REAL_GIT" in head
+
+
+def _baked_real_git(target: Path) -> Optional[str]:
+    """The absolute git path already baked into an installed shim, if any."""
+    try:
+        if not target.is_file():
+            return None
+        text = target.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    if "@REAL_GIT@" in text:
+        return None
+    for line in text.splitlines():
+        if line.startswith("REAL_GIT = "):
+            raw = line.split("=", 1)[1].strip()
+            if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "'\"":
+                return raw[1:-1]
+            return None
+    return None
+
+
+def _ensure_exec(target: Path) -> None:
+    try:
+        if not os.access(target, os.X_OK):
+            os.chmod(target, 0o755)
+    except OSError:
+        pass
+
+
 def find_real_git(exclude_dir: Optional[str] = None) -> Optional[str]:
     """Absolute path of the real git, skipping `exclude_dir` (the shim dir) on PATH."""
     path = os.pathsep.join(p for p in os.environ.get("PATH", "").split(os.pathsep)
                            if p and not (exclude_dir and os.path.realpath(p) == os.path.realpath(exclude_dir)))
     found = shutil.which("git", path=path) if path else None
     for cand in ([found] if found else []) + list(_FALLBACKS):
-        if cand and os.path.isabs(cand) and os.access(cand, os.X_OK):
-            return os.path.realpath(cand)
+        if not cand or not os.path.isabs(cand) or not os.access(cand, os.X_OK):
+            continue
+        real = os.path.realpath(cand)
+        if exclude_dir and os.path.dirname(real) == os.path.realpath(exclude_dir):
+            continue
+        if _is_our_shim(real):
+            continue
+        return real
     return None
 
 
 def install_shim(directory: Path, real_git: str) -> Path:
-    """Write `<directory>/git` (the shim with REAL_GIT baked in), executable, atomically."""
+    """Write `<directory>/git` (the shim with REAL_GIT baked in), executable, atomically.
+
+    A shim that already points at `real_git` is kept. Seatbelt denies `os.access`
+    and denies creating a `.git.*` temp name, and either one used to fail the job
+    even though the installed shim was already correct.
+    """
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    target = directory / "git"
+    if _baked_real_git(target) == real_git:
+        _ensure_exec(target)
+        return target
     body = _TEMPLATE.read_text(encoding="utf-8").replace(
         f'REAL_GIT = "{_PLACEHOLDER}"', f"REAL_GIT = {real_git!r}", 1)
-    target = directory / "git"
-    if target.is_file() and target.read_text(encoding="utf-8") == body and os.access(target, os.X_OK):
-        return target
-    tmp = directory / f".git.{os.getpid()}.tmp"
+    try:
+        if target.is_file() and target.read_text(encoding="utf-8") == body:
+            _ensure_exec(target)
+            return target
+    except OSError:
+        pass
+    tmp = directory / f"git.{os.getpid()}.tmp"
     tmp.write_text(body, encoding="utf-8")
     os.chmod(tmp, 0o755)
     os.replace(tmp, target)
     return target
+
+
+def _fallback_dirs() -> tuple[Path, ...]:
+    return (
+        _state_dir() / "guard-bin",
+        Path(tempfile.gettempdir()) / f"brain-router-guard-{os.getuid()}",
+        Path("/tmp") / f"brain-router-guard-{os.getuid()}",
+        Path.home() / ".grok" / "brain-router-guard",
+    )
 
 
 def guard_dir() -> Optional[str]:
@@ -54,14 +118,18 @@ def guard_dir() -> Optional[str]:
     real = find_real_git()
     if real is None:
         return None
-    for base in (_state_dir() / "guard-bin",
-                 Path(tempfile.gettempdir()) / f"brain-router-guard-{os.getuid()}"):
+    errors: list[str] = []
+    for base in _fallback_dirs():
         try:
             install_shim(base, real)
             return str(base)
-        except OSError:
-            continue
-    raise OSError("brain-router git guard: cannot write the shim to any directory")
+        except OSError as exc:
+            errors.append(f"{base}: {exc.__class__.__name__}: {exc}")
+            baked = _baked_real_git(base / "git")
+            if baked and os.path.isabs(baked) and os.path.isfile(baked) and not _is_our_shim(baked):
+                return str(base)
+    detail = "; ".join(errors)[:220]
+    raise OSError(f"brain-router git guard: cannot write the shim to any directory ({detail})")
 
 
 def apply(env: Dict[str, str]) -> Dict[str, str]:
