@@ -681,8 +681,8 @@ def _get_backend_default_model(backend_name: str, config: Config) -> str:
         # tier. No -m flag is passed — the CLI runs its configured default
         # model, so the router model id is just "kimi".
         "kimi": "kimi",
-        # D5: the only model the ChatGPT login accepts (tested 2026-11-06).
-        "codex": "gpt-6.1-sol",
+        # D5: the model the ChatGPT login answers (probed 2026-12-25).
+        "codex": "gpt-6-luna",
     }
     return defaults.get(backend_name, "unknown")
 

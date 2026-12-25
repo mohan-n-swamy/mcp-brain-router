@@ -40,10 +40,10 @@ kimi_enabled = false
 # Leave commented to use direct API calls
 # headroom_base_url = "http://localhost:8282"
 
-# Model override for the adversarial tier (optional; default gpt-6.1-sol, the
-# only model the ChatGPT login accepts).
+# Model override for the adversarial tier (optional; default gpt-6-luna, the
+# model the ChatGPT login answers, probed 2026-12-25).
 [model_overrides]
-# adversarial = "gpt-6.1-sol"
+# adversarial = "gpt-6-luna"
 
 # Role orders are not set here: they live in the repo (config.DEFAULT_ROLES),
 # where the retired-model scan sees them. A [roles] table is ignored.

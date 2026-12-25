@@ -1331,7 +1331,7 @@ def create_server():
                             "type": "string",
                             "description": (
                                 "Optional model override for the adversarial tier, "
-                                "e.g. 'gpt-6.1-sol'."
+                                "e.g. 'gpt-6-luna'."
                             ),
                         },
                         "mode": {

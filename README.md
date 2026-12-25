@@ -128,7 +128,7 @@ walks `adversary`).
 |------|---------|-------|----------|------|-------|
 | `cheap` | the `simple` walk | fm, gpt-oss:20b, Haiku | Short self-contained text | Lowest | Fastest |
 | `code` | the `worker` walk | the `processor` order | Self-contained code task | Varies | Varies |
-| `adversarial` | Codex, tools-off | `gpt-6.1-sol`, low effort | Security reviews, refutation, second opinion | Higher | Slowest |
+| `adversarial` | Codex, tools-off | `gpt-6-luna`, low effort | Security reviews, refutation, second opinion | Higher | Slowest |
 
 ### Delegation policy (lean-rig PLAN §6; `scripts/policy-check.sh` proves it, I22)
 
@@ -225,7 +225,7 @@ fm_host = "mini"            # ssh host for Apple fm; omit to skip that tier
 # headroom_base_url = "http://localhost:8282"
 
 [model_overrides]
-adversarial = "gpt-6.1-sol"
+adversarial = "gpt-6-luna"
 ```
 
 Role orders are not configured here; they live in `config.DEFAULT_ROLES`.
@@ -235,7 +235,7 @@ embedder's `:11434` (lean-rig I17).
 
 ### Codex model
 
-- `gpt-6.1-sol` is the only model the ChatGPT login accepts (tested 2026-11-06), so it is the default and the role entry.
+- `gpt-6-luna` is the model the ChatGPT login answers (probed 2026-12-25; the other ids probed were refused), so it is the default.
 - Keep `model_reasoning_effort="low"` as the baseline; compare `none` on the same eval before lowering it.
 - Codex runs as an ephemeral, tools-off CLI worker. Model efficiency never replaces caller fallback, timeouts, untrusted-output handling, or downstream verification.
 
