@@ -61,7 +61,7 @@ class Provider(str, Enum):
     KIMI = "kimi"             # kimi (Kimi Code CLI, OAuth login)
     DEEPSEEK = "deepseek"     # deepseek-v4-pro / deepseek-flash (Anthropic-shape HTTP)
     APPLE = "apple"           # apple-fm: on-device Apple Foundation Model on the mini (fm CLI over ssh)
-    OLLAMA = "ollama"         # gpt-oss:20b on the host's Ollama, simple role only
+    OLLAMA = "ollama"         # gpt-oss:* and ollama/<any local model>, simple role only
     ANTIGRAVITY = "antigravity"  # gemini-* ids (Antigravity CLI `agy`, Google login)
 
 
@@ -70,6 +70,7 @@ class Provider(str, Enum):
 # Ollama, not Codex). Extend here when a new model family appears — this is the
 # single source of truth for id→provider.
 _MODEL_PROVIDER_PREFIXES = (
+    ("ollama/", Provider.OLLAMA),   # first: the rest of the id is any Ollama name (ollama/deepseek-r1:8b)
     ("agy-claude-", Provider.ANTIGRAVITY),     # first: Claude served through agy bills Antigravity, not Anthropic
     ("gemini", Provider.ANTIGRAVITY),   # no later substring rule may claim a gemini-* id
     ("gpt-oss", Provider.OLLAMA),
@@ -169,7 +170,7 @@ def resolve_role(
 
     mode='agentic' (spec 002) changes ONE thing: an Anthropic candidate is NOT
     handed back for native execution — it targets the anthropic-cli agentic
-    harness (cc-brain claude). This is the codex-orchestrator adversary case
+    harness (cc-brain claude, or plain claude). This is the codex-orchestrator adversary case
     AND the GLM+codex-exhausted final fallback worker, where there may be no
     native Anthropic loop to hand back to. The skip-self rule (the adversary
     never resolves to the orchestrator's own provider) applies either way."""
@@ -305,7 +306,7 @@ def _assignment_for(role: Role, model: str, provider: Provider, mode: str,
                 role=role, model=model, provider=provider,
                 backend="anthropic-cli", execute_natively=False,
                 reason=(
-                    f"{reason}; Anthropic agentic worker — shells to cc-brain claude in "
+                    f"{reason}; Anthropic agentic worker — shells to the claude CLI in "
                     "the real cwd"
                 ),
             )
@@ -341,7 +342,7 @@ async def route_assignment(
     """Execute a non-native assignment through existing tier machinery.
 
     tools (none, read, write) is the one resolved tools mode; the default is none,
-    so a path that forgets to pass it runs a non-Claude worker tools-off.
+    so a path that forgets to pass it runs the worker tools-off.
 
     cwd is the orchestrator-supplied working directory for agentic subprocesses
     (see route()); threaded through so the worker writes into the caller's repo.
@@ -386,8 +387,8 @@ async def route_assignment(
                 failure_kind=getattr(e, "failure_kind", None) or "transient_error",
                 failure_reason=str(e),
             )
-    # Non-Claude workers run tools-off unless `tools` says read or write (Grok and
-    # Antigravity only; apple-fm and Ollama always answer text-only).
+    # Workers run tools-off unless `tools` says read or write (Claude, Grok, Antigravity
+    # and Codex only; apple-fm and Ollama always answer text-only).
     provider = assignment.provider
     if provider is Provider.APPLE:
         # apple-fm answers text only (no tools, no cwd). Its failures raise
@@ -400,7 +401,8 @@ async def route_assignment(
         )
     if provider is Provider.OLLAMA:
         _validate_credentials("ollama", config)
-        result = await backends.call_ollama(prompt, config.ollama_host, assignment.model)
+        result = await backends.call_ollama(prompt, config.ollama_host, assignment.model,
+                                            own_endpoint=config.ollama_own_endpoint)
         return RouteResult(
             content=result["content"], model=assignment.model, backend="ollama",
             complexity=Complexity.CHEAP, headroom_used=False, usage=result.get("usage"),
@@ -419,7 +421,8 @@ async def route_assignment(
         elif provider is Provider.DEEPSEEK:
             result = await _route_deepseek(prompt, assignment.model, config)
         else:
-            result = await _route_codex(prompt, assignment.model, config, effort=effort)
+            result = await _route_codex(prompt, assignment.model, config, effort=effort,
+                                        **_tools_kw(tools, cwd))
     except (BackendQuotaError, BackendTransientError) as e:
         return _advance_result(name, e)
     result.backend = name
@@ -613,9 +616,9 @@ async def _route_agentic(
     effort: Optional[str] = None,
     tools: str = "none",
 ) -> RouteResult:
-    """Agentic dispatch — the Claude worker only (`cc-brain claude` in the REAL
-    cwd, tools on). Non-Claude workers run tools-off (route_assignment). The
-    call is a blocking subprocess.run, so it is offloaded to a worker thread.
+    """Agentic dispatch — the Claude worker only (`cc-brain claude`, or plain
+    `claude`, in the REAL cwd, with the tools `tools` names). The call is a
+    blocking subprocess.run, so it is offloaded to a worker thread.
 
     cwd is the orchestrator-supplied working directory (see route()); None
     falls back to the server's launch dir, so callers must pass it."""
@@ -722,7 +725,7 @@ def _validate_credentials(backend_name: str, config: Config) -> None:
             raise BackendUnavailableError("apple-fm", "fm_host not set in config.toml")
     elif backend_name == "ollama":
         if not getattr(config, "ollama_host", None):
-            raise BackendUnavailableError("ollama", "MOHAN_OLLAMA_HOST not set in compute.env")
+            raise BackendUnavailableError("ollama", "no ollama_host in config.toml and no MOHAN_OLLAMA_HOST")
 
 
 async def _route_deepseek(
@@ -812,8 +815,10 @@ async def _route_codex(
     model: str,
     config: Config,
     effort: Optional[str] = None,
+    tools: str = "none",
+    cwd: Optional[str] = None,
 ) -> RouteResult:
-    """Route to Codex backend (subprocess-based, tools-off)."""
+    """Route to Codex backend (subprocess-based; tools-off unless `tools` says otherwise)."""
     # Codex does not use headroom (it's not HTTP-based).
     # call_codex uses BLOCKING subprocess.run (~15-19s). Under the async MCP
     # stdio server this would freeze the event loop for the whole codex run →
@@ -827,6 +832,7 @@ async def _route_codex(
         prompt,
         model,
         effort,
+        **_tools_kw(tools, cwd),
     )
 
     return RouteResult(

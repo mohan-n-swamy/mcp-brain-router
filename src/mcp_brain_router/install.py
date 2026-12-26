@@ -7,7 +7,7 @@ Entry point: main()
 
 Flow:
 1. Banner + purpose
-2. Prompt for the DeepSeek API key (required, using getpass)
+2. Offer to store a DeepSeek API key (optional: no role uses it)
 3. Detect Codex on PATH; optionally enable + configure
 4. Detect headroom proxy (env var or localhost); optional configuration
 5. Write ~/.config/mcp-brain-router/config.toml with chmod 0600 (idempotent)
@@ -53,7 +53,7 @@ def print_banner():
     print(f"{Color.BOLD}{Color.BLUE}╚════════════════════════════════════════════════════════════╝{Color.RESET}")
     print()
     print("This installer will:")
-    print("  1. Collect the DeepSeek API key")
+    print("  1. Optionally store a DeepSeek API key (no role needs one)")
     print("  2. Optionally enable Codex adversarial backend")
     print("  3. Configure headroom proxy (if available)")
     print("  4. Store secrets in ~/.config/mcp-brain-router/config.toml (mode 0600)")
@@ -201,7 +201,7 @@ def ask_headroom_config() -> Optional[str]:
 
 
 def write_config(
-    deepseek_key: str,
+    deepseek_key: Optional[str],
     codex_enabled: bool,
     codex_model: Optional[str],
     headroom_url: Optional[str],
@@ -231,7 +231,8 @@ def write_config(
             existing = None
 
     config = Config(
-        deepseek_key=deepseek_key,
+        # Skipping the prompt on a rerun keeps the stored key.
+        deepseek_key=deepseek_key or (existing.deepseek_key if existing is not None else None),
         codex_enabled=codex_enabled,
         grok_enabled=(
             existing.grok_enabled
@@ -243,6 +244,8 @@ def write_config(
         # Role orders live in the repo (DEFAULT_ROLES); the host keeps its class.
         roles=DEFAULT_ROLES.copy(),
         default_class=existing.default_class if existing is not None else None,
+        ollama_host=existing.ollama_host if existing is not None else None,
+        ollama_own_endpoint=existing.ollama_own_endpoint if existing is not None else False,
         role_modes=DEFAULT_ROLE_MODES.copy(),
     )
 
@@ -359,7 +362,7 @@ def register_in_supported_clients() -> bool:
 
 
 def run_smoke_test(
-    deepseek_key: str,
+    deepseek_key: Optional[str],
     codex_enabled: bool,
     codex_model: Optional[str],
     headroom_url: Optional[str],
@@ -377,8 +380,9 @@ def run_smoke_test(
 
     print(f"\n{Color.BOLD}Running smoke tests...{Color.RESET}")
 
-    # Test DeepSeek
-    results["DeepSeek"] = _test_backend_deepseek(deepseek_key, headroom_url)
+    # Test DeepSeek (if a key was given)
+    if deepseek_key:
+        results["DeepSeek"] = _test_backend_deepseek(deepseek_key, headroom_url)
 
     # Test Codex (if enabled)
     if codex_enabled:
@@ -477,6 +481,8 @@ def print_summary(
     print(f"  Config file: {config_file}")
 
     print(f"\n{Color.BOLD}Backend status:{Color.RESET}")
+    if not smoke_results:
+        print(f"  {Color.YELLOW}⊘{Color.RESET} Nothing to test (no DeepSeek key, Codex off)")
     for backend_name, passed in smoke_results.items():
         status = f"{Color.GREEN}✓ PASS{Color.RESET}" if passed else f"{Color.RED}✗ FAIL{Color.RESET}"
         print(f"  {backend_name}: {status}")
@@ -501,9 +507,9 @@ def main():
     try:
         print_banner()
 
-        # Prompt for required keys
-        print(f"{Color.BOLD}Step 1: API Key (required){Color.RESET}")
-        deepseek_key = prompt_for_key("DeepSeek API Key", required=True)
+        # Optional: DeepSeek
+        print(f"{Color.BOLD}Step 1: DeepSeek API Key (optional){Color.RESET}")
+        deepseek_key = prompt_for_key("DeepSeek API Key (press Enter to skip)", required=False)
 
         # Optional: Codex
         print(f"\n{Color.BOLD}Step 2: Codex Backend (optional){Color.RESET}")

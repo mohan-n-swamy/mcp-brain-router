@@ -114,7 +114,8 @@ Roles (generated from `config.ROLES`; edit the table, then re-render this block)
 
 `orchestrator` is never
 router-selected. Role calls require an absolute `cwd`. Claude candidates run
-through `cc-brain claude` in `cwd` with tools. The adversary role skips the
+through `cc-brain claude` if `cc-brain` is installed, else plain `claude`, in
+`cwd` with the tools the call asks for. The adversary role skips the
 orchestrator's own provider; the other roles walk their order, own provider
 included.
 
@@ -148,7 +149,8 @@ walks `adversary`).
   `orange` routes exactly like `personal`: same role order, same fallthrough,
   no provider filter (Mohan 4 Dec 2026). The class is kept as a label and for
   separate quota accounting.
-- Non-Claude workers run tools-off with the prompt inline: Grok with
+- With `tools=none` every worker runs tools-off with the prompt inline: Claude with
+  `--tools ""`; Grok with
   `--max-turns 1 --no-subagents --no-plan --disable-web-search` and
   `--output-format json`, returning only the final message; Codex with a
   read-only sandbox, the shell tool off and the prompt on stdin (an open stdin
@@ -156,12 +158,12 @@ walks `adversary`).
   is skipped.
 - `tools` (`none`, `read`, `write`) is the per-call tools mode; omitted, the role's
   default applies (coder and qa write, explorer reads, the rest none). It needs `cwd`.
-  Grok and Antigravity honour it; with `write` they edit files and run commands in
-  `cwd` unprompted, on the same terms as the Claude worker. No sandbox or containment
-  is added. With `read`, Grok gets `read_file, list_dir, grep` and Antigravity gets
+  Claude, Grok, Antigravity and Codex honour it; with `write` they edit files and run
+  commands in `cwd` unprompted. No sandbox or containment is added, except that Codex
+  runs in its own (`read-only`, or `workspace-write` limited to `cwd`); no role order
+  names Codex. With `read`, Grok gets `read_file, list_dir, grep` and Antigravity gets
   `read_file` only (it has no grep or list tool of its own); Claude gets
-  `Read, Grep, Glob`. The answer's `tools` field says what the backend ran with
-  (Claude with `none` still runs Read, Edit, Write and Bash, so it reads `write`).
+  `Read, Grep, Glob`. The answer's `tools` field says what the backend ran with.
 - gpt-oss:20b answers `simple` only, only when `/api/ps` shows it loaded (cold
   means the next tier, no wait), one generation at a time (5 s lock wait), 60 s.
 - A worker that needs tools, and every review courier, runs under
@@ -216,7 +218,7 @@ Key point:
 After installation, your config lives at `~/.config/mcp-brain-router/config.toml`:
 
 ```toml
-deepseek_key = "sk-..."
+# deepseek_key = "sk-..."   # optional; no role uses DeepSeek
 codex_enabled = true
 grok_enabled = true
 kimi_enabled = true
@@ -231,7 +233,9 @@ adversarial = "gpt-6-luna"
 Role orders are not configured here; they live in `config.DEFAULT_ROLES`.
 gpt-oss reads its endpoint from `MOHAN_OLLAMA_HOST` (env, or
 `~/.config/mohan/compute.env`); it must be port `:11435`, never the
-embedder's `:11434` (lean-rig I17).
+embedder's `:11434` (lean-rig I17). A host without `MOHAN_OLLAMA_HOST` can set
+`ollama_host` in `config.toml` instead: this machine only, any port. Its models are
+named `ollama/<name>` and serve `simple` only.
 
 ### Codex model
 
