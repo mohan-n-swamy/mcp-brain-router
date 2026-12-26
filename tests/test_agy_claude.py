@@ -67,10 +67,9 @@ def test_resolve_role_has_no_class_filter_so_orange_can_use_agy_claude():
     assert a.model == "agy-claude-sonnet-5-5-high"
 
 
-def test_coder_leads_with_agy_claude():
+def test_coder_leads_with_direct_opus():
     a = resolve_role(Role("coder"), "claude", Config(roles=dict(DEFAULT_ROLES)), mode="agentic")
-    assert a.model == "agy-claude-sonnet-5-5-high" and a.backend == "antigravity"
-
+    assert a.model == "claude-opus-5-6" and a.backend == "anthropic-cli"
 
 
 def test_only_agy_claude_takes_the_agy_rule():

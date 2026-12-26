@@ -91,13 +91,13 @@ async def _walk(cfg, role, *, orchestrator="claude", data_class=None, cwd="/tmp"
 @pytest.mark.parametrize("role,order", [
     ("simple", ["apple-fm", "gemini-helium-medium", "claude-haiku-5-5"]),  # gpt-oss removed (Mohan, 2026-12-18); Helium replaces Hydrogen (2026-12-21)
     ("worker", ["grok-4.7", "gemini-helium-high", "gemini-4-neon-medium", "agy-claude-sonnet-5-5-high", "claude-sonnet-5-6"]),
-    ("coder", ["agy-claude-sonnet-5-5-high", "claude-sonnet-5-6", "gemini-4-neon-high", "agy-claude-opus-5-5-high", "claude-opus-5-6"]),
-    ("adversary", ["claude-fable-5-2", "gemini-4-neon-xhigh", "claude-opus-5-6", "gemini-4-carbon-high", "grok-4.7"]),
+    ("coder", ["claude-opus-5-6", "gemini-4-neon-high", "claude-sonnet-5-6", "agy-claude-sonnet-5-5-high", "agy-claude-opus-5-5-high"]),
+    ("adversary", ["claude-opus-5-6", "claude-fable-5-2", "gemini-4-neon-xhigh", "gemini-4-carbon-high", "grok-4.7"]),
     ("thinker", ["claude-opus-5-6", "claude-fable-5-2", "gemini-4-neon-xhigh", "gemini-4-carbon-high", "grok-4.7"]),
     ("processor", ["grok-4.7", "gemini-helium-high", "gemini-4-neon-medium", "agy-claude-sonnet-5-5-high", "claude-sonnet-5-6"]),
     ("writer", ["claude-fable-5-2", "claude-opus-5-6", "gemini-4-carbon-high"]),
     ("explorer", ["grok-4.7", "claude-haiku-5-5", "gemini-helium-high"]),
-    ("qa", ["gemini-4-carbon-high", "agy-claude-opus-5-5-high", "claude-opus-5-6", "gemini-4-neon-high"]),
+    ("qa", ["gemini-4-carbon-high", "claude-opus-5-6", "gemini-4-neon-high", "agy-claude-opus-5-5-high"]),
 ])
 def test_d17_role_order(role, order):
     """The eight-role table (Mohan, 2026-11-25) supersedes D17's four orders; best first."""
@@ -383,7 +383,7 @@ def _two_claude_walk(first_error):
 
     def claude(prompt, model, cwd=None, effort=None, **kw):
         seen.append(model)
-        if model == "claude-fable-5-2":
+        if model == "claude-opus-5-6":
             raise first_error
         return {"content": "from " + model, "usage": None}
 
@@ -395,18 +395,18 @@ def _two_claude_walk(first_error):
     return seen, claude, agy
 
 
-async def test_failed_fable_falls_to_neon_then_opus():
+async def test_failed_opus_falls_to_fable():
     seen, claude, agy = _two_claude_walk(BackendError(
         "died", backend="anthropic-cli", failure_kind="process_error", elapsed_ms=200_000))
     with (patch.object(backends, "call_anthropic_agentic", side_effect=claude),
           patch.object(backends, "call_antigravity", side_effect=agy)):
         out = await _walk(_cfg(), "adversary", orchestrator="grok")
-    assert seen == ["claude-fable-5-2", "gemini-4-neon-xhigh", "claude-opus-5-6"]
-    assert out["model"] == "claude-opus-5-6"
-    assert out["tried"] == ["anthropic-cli", "antigravity", "anthropic-cli"]
+    assert seen == ["claude-opus-5-6", "claude-fable-5-2"]
+    assert out["model"] == "claude-fable-5-2"
+    assert out["tried"] == ["anthropic-cli", "anthropic-cli"]
 
 
-async def test_claude_quota_marks_fable_only_and_opus_is_pinged():
+async def test_claude_quota_marks_opus_only_and_fable_is_pinged():
     from mcp_brain_router.backends import BackendQuotaError
     seen, claude, agy = _two_claude_walk(BackendQuotaError("anthropic", 429, "out"))
 
@@ -418,9 +418,9 @@ async def test_claude_quota_marks_fable_only_and_opus_is_pinged():
           patch.object(backends, "call_antigravity", side_effect=agy),
           patch.object(backends, "call_grok", side_effect=grok)):
         out = await _walk(_cfg(), "adversary", orchestrator="grok")
-    # A quota stop marks Fable only: Opus is pinged (it answers), then runs.
-    assert seen == ["claude-fable-5-2", "gemini-4-neon-xhigh", "claude-opus-5-6", "claude-opus-5-6"]
-    assert out["model"] == "claude-opus-5-6"
+    # A quota stop marks Opus only: Fable is pinged (it answers), then runs.
+    assert seen == ["claude-opus-5-6", "claude-fable-5-2", "claude-fable-5-2"]
+    assert out["model"] == "claude-fable-5-2"
 
 
 async def test_missing_key_or_binary_is_a_free_skip():

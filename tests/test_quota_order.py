@@ -44,8 +44,10 @@ def test_ninety_moves_to_end():
 def test_pace():
     # anthropic: 80% used with 4 of 7 days left (43% elapsed) -> ahead; antigravity on pace
     q = {"anthropic": Q(weekly=80, left_days=4), "antigravity": Q(weekly=10, left_days=6)}
-    # coder leads with agy-Claude (antigravity, on pace): nothing to yield
-    assert models("coder", q) == ([s.model for s in ROLES["coder"].slots], None)
+    # coder leads with Opus 5.6 (anthropic, ahead): it yields first place to Neon, the rest keep their order
+    new, why = models("coder", q)
+    assert new[:3] == ["gemini-4-neon", "claude-opus-5-6", "claude-sonnet-5-6"]
+    assert "anthropic yields first place" in why
     # an anthropic-first volume order still yields first place to the on-pace provider
     slots = [Slot("claude-sonnet-5-5", "xhigh"), Slot("gemini-4-neon", "high"), Slot("claude-opus-5-5", "xhigh")]
     new, why = quota.reorder(slots, q, "coder", NOW)
@@ -191,10 +193,9 @@ async def test_reports_reorder():
 async def test_walk_pace_picks_the_other_provider_for_volume():
     c = Calls()
     t = time.time()  # the walk reads the real clock
-    # antigravity is ahead of pace, anthropic on pace: agy-Claude yields first place to Sonnet
-    out = await c.walk("coder", {"antigravity": Q(weekly=80, left_days=4, now=t), "anthropic": Q(weekly=10, left_days=6, now=t)})
-    # agy-Claude is ahead of pace, anthropic on pace: antigravity yields first place to Sonnet 5.6
-    assert c.models[0] == "claude-sonnet-5-6" and "antigravity yields first place" in out["quota_note"]
+    # the Claude week is ahead of pace, antigravity on pace: Opus 5.6 yields first place to Neon
+    out = await c.walk("coder", {"anthropic": Q(weekly=80, left_days=4, now=t), "antigravity": Q(weekly=10, left_days=6, now=t)})
+    assert c.models[0] == "gemini-4-neon-high" and "anthropic yields first place" in out["quota_note"]
 
 
 @pytest.mark.asyncio
