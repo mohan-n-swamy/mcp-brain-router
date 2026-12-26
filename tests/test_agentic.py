@@ -112,13 +112,17 @@ class TestSC4CodexOrchestratorAdversary:
 
 
 class TestSC6Argv:
-    def test_anthropic_agentic_uses_cc_brain_claude_argv(self):
+    def test_anthropic_agentic_uses_cc_brain_claude_argv(self, monkeypatch, tmp_path):
+        cc_brain = tmp_path / "cc-brain"
+        cc_brain.write_text("#!/bin/sh\n")
+        cc_brain.chmod(0o755)
+        monkeypatch.setattr(backends, "_CC_BRAIN_BIN", str(cc_brain))
         with patch("mcp_brain_router.backends._run_provider") as mrun:
             mrun.return_value = MagicMock(returncode=0, stdout="ok")
             backends.call_anthropic_agentic("do Y", "claude-opus-4-8")
             argv = mrun.call_args[0][0]
         assert isinstance(argv, list)
-        assert argv[0] == "cc-brain" or argv[0].endswith("/cc-brain")
+        assert argv[0] == str(cc_brain)
         assert argv[1] == "claude"
         assert "claude-opus-4-8" in argv
         assert "-p" in argv
@@ -129,7 +133,7 @@ class TestSC6Argv:
         bad = "/no/such/dir/rt_probe_does_not_exist_12345"
         with patch("mcp_brain_router.backends._run_provider") as mrun:
             with pytest.raises(backends.BackendError, match="not a directory"):
-                backends.call_anthropic_agentic("p", "claude-sonnet-5", bad)
+                backends.call_anthropic_agentic("p", "claude-sonnet-5", bad, tools="read")
             mrun.assert_not_called()
 
     def test_grok_runs_tools_off_with_prompt_file_and_json(self):
@@ -242,9 +246,11 @@ class TestSC6Argv:
         assert "max_turns_reached" in text
         assert "hit cap" in text
 
-    def test_anthropic_agentic_passes_path_fixed_env(self):
+    def test_anthropic_agentic_passes_path_fixed_env(self, monkeypatch):
         """G-guard (env-drop, root-caused 2026-07-12): cc-brain shells to
         `claude` (a node shim); the call MUST pass env=_agentic_cli_env()."""
+        monkeypatch.setattr(backends, "_CLAUDE_BIN", os.path.expanduser("~/.local/bin/claude"))
+        monkeypatch.setattr(backends, "_find_mise_node", lambda: "/x/node")
         node_dir = os.path.dirname(
             backends.shutil.which("node") or backends._find_mise_node() or "/x/node"
         )
@@ -257,10 +263,10 @@ class TestSC6Argv:
         assert os.path.expanduser("~/.local/bin") in path
         assert node_dir in path
 
-    def test_claude_worker_is_slim_but_keeps_builtin_tools(self):
+    def test_claude_write_worker_is_slim_but_keeps_builtin_tools(self, tmp_path):
         with patch("mcp_brain_router.backends._run_provider") as mrun:
             mrun.return_value = MagicMock(returncode=0, stdout="ok")
-            backends.call_anthropic_agentic("p", "claude-sonnet-5")
+            backends.call_anthropic_agentic("p", "claude-sonnet-5", str(tmp_path), tools="write")
             argv = mrun.call_args[0][0]
         for flag in ("--safe-mode", "--disable-slash-commands", "--no-chrome",
                      "--no-session-persistence"):
@@ -465,21 +471,19 @@ class TestRoleModeResolution:
         mgrok.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_adversary_role_defaults_to_read_so_codex_is_skipped(self, tmp_path):
+    async def test_adversary_role_defaults_to_read_and_codex_gets_it_with_cwd(self, tmp_path):
         config = Config(codex_enabled=True, roles={"adversary": ["gpt-6.1-sol", "claude-opus-5-5"]})
         with (
             patch.object(server, "_load_config", return_value=config),
-            patch("mcp_brain_router.router.backends.call_codex") as mcodex,
-            patch("mcp_brain_router.router.backends.call_anthropic_agentic",
-                  return_value={"content": "refuted", "usage": None}),
+            patch("mcp_brain_router.router.backends.call_codex",
+                  return_value={"content": "refuted", "usage": None}) as mcodex,
             patch.object(server, "_log_delegation"),
         ):
             response = await server._delegate_role_impl(
                 "adversary", "refute", "grok", cwd=str(tmp_path)
             )
-        assert response["backend"] == "anthropic-cli" and response["tools"] == "read"
-        assert "codex:needs_tools" in response["failures"]
-        mcodex.assert_not_called()
+        assert response["backend"] == "codex" and response["tools"] == "read"
+        assert mcodex.call_args.kwargs == {"tools": "read", "cwd": str(tmp_path)}
 
     @pytest.mark.asyncio
     async def test_adversary_role_with_explicit_tools_none_runs_codex_tools_off(self, tmp_path):

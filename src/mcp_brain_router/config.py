@@ -61,7 +61,7 @@ class Slot:
     @property
     def provider(self) -> str:
         m = self.model.lower()
-        for prefix, name in (("agy-claude-", "antigravity"), ("gemini", "antigravity"), ("claude", "anthropic"), ("grok", "grok"),
+        for prefix, name in (("ollama/", "ollama"), ("agy-claude-", "antigravity"), ("gemini", "antigravity"), ("claude", "anthropic"), ("grok", "grok"),
                              ("apple", "apple"), ("gpt-oss", "ollama")):
             if m.startswith(prefix):
                 return name
@@ -179,8 +179,8 @@ _TOP = (("claude-opus-5-6", "max"), ("claude-fable-5-2", "max"), ("gemini-4-neon
 # spends the Claude week before Antigravity on purpose. qa keeps Carbon first,
 # so the usual checker is another provider than the usual coder. When the Claude
 # week runs ahead of pace, quota.reorder gives coder's first place to Neon.
-# simple keeps Haiku last: a Claude worker has Bash and Write even with
-# tools=none, so it must not be the usual reader of short untrusted text.
+# simple keeps Haiku last. The reason then was that a Claude worker had Bash and Write
+# even with tools=none; since PLAN §8 step 2 it has no tools there. Order unchanged.
 
 ROLES: Dict[str, RoleDef] = {r.name: r for r in (
     _role("thinker", "Plan, decide, design", "the answer is a decision, a plan or a design", _TOP, 30 * 60,
@@ -268,7 +268,10 @@ class Config:
     jev_key_files: Optional[List[str]] = None  # JEV-LOAD pool, tried in order
     decide_backends: Optional[List[Dict[str, str]]] = None  # DECIDE-SWITCH: {name, url, provider, key_file}
     headroom_base_url: Optional[str] = None
-    ollama_host: Optional[str] = None  # shared compute.env, not duplicated in router TOML
+    ollama_host: Optional[str] = None  # shared compute.env, else this file's ollama_host
+    # True when ollama_host came from config.toml: loopback on any port. False keeps the
+    # MOHAN_OLLAMA_HOST rule (loopback or tailnet, :11435 only), and is never saved.
+    ollama_own_endpoint: bool = False
     model_overrides: Optional[Dict[str, str]] = None
     roles: Optional[Dict[str, List[str]]] = None
     # Data class a delegate call gets when the caller names none. "orange"
@@ -332,6 +335,8 @@ class Config:
             log.warning("config.toml adversarial override %r ignored: Codex runs %s",
                         overrides.pop("adversarial"), CODEX_MODELS[0])
         compute = compute_settings()
+        # A host that sets MOHAN_OLLAMA_HOST keeps its rule whatever config.toml says.
+        own_ollama = "MOHAN_OLLAMA_HOST" not in compute and bool(data.get("ollama_host"))
         return cls(
             deepseek_key=data.get("deepseek_key"),
             codex_enabled=data.get("codex_enabled", False),
@@ -342,7 +347,8 @@ class Config:
             jev_key_files=data.get("jev_key_files"),
             decide_backends=data.get("decide_backends"),
             headroom_base_url=data.get("headroom_base_url"),
-            ollama_host=compute.get("MOHAN_OLLAMA_HOST"),
+            ollama_host=str(data["ollama_host"]) if own_ollama else compute.get("MOHAN_OLLAMA_HOST"),
+            ollama_own_endpoint=own_ollama,
             model_overrides=overrides or None,
             roles={role: list(order) for role, order in DEFAULT_ROLES.items()},
             default_class=data.get("default_class"),
@@ -371,6 +377,8 @@ class Config:
             lines.append("kimi_enabled = true")
         if self.fm_host:
             lines.append(f'fm_host = "{self._escape_toml(self.fm_host)}"')
+        if self.ollama_host and self.ollama_own_endpoint:
+            lines.append(f'ollama_host = "{self._escape_toml(self.ollama_host)}"')
         if self.jev_key_file:
             lines.append(f'jev_key_file = "{self._escape_toml(self.jev_key_file)}"')
         if self.jev_key_files:

@@ -874,7 +874,7 @@ class TestAgenticSystemDirective:
 
     def test_agentic_workers_prepend_agentic_directive_not_caveman(self):
         for fn, args in (
-            (backends.call_anthropic_agentic, ("do X", "claude-opus-4-8")),
+            (backends.call_anthropic_agentic, ("do X", "claude-opus-4-8", "/tmp", None, "write")),
         ):
             with patch("mcp_brain_router.backends._run_provider") as mrun:
                 mrun.return_value = MagicMock(returncode=0, stdout="ok")

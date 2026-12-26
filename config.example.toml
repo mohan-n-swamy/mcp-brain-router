@@ -8,8 +8,8 @@
 # API keys are stored securely (user-read-only, 0600 permissions).
 # Never check real keys into git — only this example template.
 
-# DeepSeek API key (deepseek-v4-pro in the worker role; unkeyed means skipped)
-deepseek_key = "sk-xxxxxxxxxxxxx"
+# DeepSeek API key (optional: no role uses DeepSeek; explicit model name only)
+# deepseek_key = "sk-xxxxxxxxxxxxx"
 
 # Data class a delegate call gets when the caller names none. "restricted" (the
 # Restricted host's default) reaches Claude only and refuses rather than falls through.
@@ -35,6 +35,11 @@ kimi_enabled = false
 # Apple's on-device fm model, reached over ssh (host with `fm license` agreed).
 # Setting it enables the "apple-fm" candidate; put it first in simple only.
 # fm_host = "mini"
+
+# Your own Ollama: this machine only, any port. Models are named "ollama/<name>" and
+# serve the simple role only; no built-in order names one yet. Ignored on a host that
+# sets MOHAN_OLLAMA_HOST.
+# ollama_host = "http://127.0.0.1:11434"
 
 # Headroom proxy base URL (optional) — only matters for the DeepSeek HTTP path
 # Leave commented to use direct API calls

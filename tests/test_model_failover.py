@@ -169,7 +169,7 @@ async def test_last_entry_reserved(monkeypatch):
         spend("fm")
         raise BackendTransientError("apple-fm", "timed out", failure_kind="timeout")
 
-    async def ollama(prompt, host, model):
+    async def ollama(prompt, host, model, own_endpoint=False):
         spend("ollama", burn=False)
         raise BackendError("unreachable", backend="ollama", failure_kind="unreachable")
 

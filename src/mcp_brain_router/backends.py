@@ -192,12 +192,25 @@ def _resolve_bin(primary: str, fallback_dirs: tuple[str, ...] = ("~/.local/bin",
         return resolved
     for d in fallback_dirs:
         cand = os.path.expanduser(os.path.join(d, primary))
-        if os.path.exists(cand):
+        if os.path.isfile(cand) and os.access(cand, os.X_OK):
             return cand
     return primary
 
 
+# cc-brain is Mohan's private launcher (`cc-brain claude` drops provider overrides, then
+# execs `claude`). A host without it runs the same argv on plain `claude`.
 _CC_BRAIN_BIN = _resolve_bin("cc-brain")
+_CLAUDE_BIN = _resolve_bin("claude", ("~/.local/bin", "/opt/homebrew/bin"))
+
+
+def _claude_command() -> list[str]:
+    """`cc-brain claude` when cc-brain resolved to an executable, else plain `claude`."""
+    if (os.path.sep in _CC_BRAIN_BIN and os.path.isfile(_CC_BRAIN_BIN)
+            and os.access(_CC_BRAIN_BIN, os.X_OK)):
+        return [_CC_BRAIN_BIN, "claude"]
+    return [_CLAUDE_BIN]
+
+
 # xAI Grok CLI (grok.com OAuth login, no API key). A native binary (NOT a node
 # shim like codex), so its subprocess needs only grok's own bin dir on PATH.
 # The router runs it tools-off in an empty temp dir (call_grok).
@@ -222,6 +235,35 @@ def _codex_exec_base(effort: Optional[str] = None) -> list:
 
 # Shared with install.py's smoke test; built with effort=None so they cannot drift.
 CODEX_EXEC_BASE = _codex_exec_base()
+
+# Codex's own sandbox does the containment. write: workspace-write, minus the two temp
+# folders Codex adds by default, so the working folder is the only writable place (its
+# .git stays read-only, a Codex default). The network is switched off by name.
+_CODEX_SANDBOX = {
+    "read": ["--sandbox", "read-only"],
+    "write": ["--sandbox", "workspace-write",
+              "-c", "sandbox_workspace_write.exclude_slash_tmp=true",
+              "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true",
+              "-c", "sandbox_workspace_write.network_access=false"],
+}
+
+
+def _codex_argv(effort: Optional[str], tools: str) -> list:
+    """The lean argv for `tools`. none is the base unchanged; read and write turn the
+    shell tool back on, pick the sandbox, and skip the folder's AGENTS.md.
+
+    Known limit: the user's global $CODEX_HOME/AGENTS.md still reaches the worker in
+    every mode (tested 2026-12-26, codex 0.180.0; no flag or key turns it off), and with
+    tools on the worker may act on it. A separate CODEX_HOME would have to share a
+    rotating login (see _share_grok_auth). Settle this before a role offers Codex."""
+    base = _codex_exec_base(effort=effort)
+    if tools == "none":
+        return base
+    i = base.index("shell_tool")
+    del base[i - 1:i + 1]
+    i = base.index("--sandbox")
+    base[i:i + 2] = _CODEX_SANDBOX[tools]
+    return base + ["-c", "project_doc_max_bytes=0"]
 
 # C06: providers that expose no reasoning-effort control at all. An effort
 # request to one of these is ACCEPTED by the signature and NOT applied, and the
@@ -411,8 +453,8 @@ def _grok_prompt_file(text: str):
 
 
 def _agentic_cli_env() -> Dict[str, str]:
-    """Env for the cc-brain agentic subprocess with a PATH that resolves the
-    wrapper (cc-brain), the `claude` binary it `exec`s, AND `claude`'s node
+    """Env for the Claude worker subprocess with a PATH that resolves the
+    wrapper (cc-brain, where present), the `claude` binary, AND `claude`'s node
     runtime. Same empty-env MCP-process failure as codex
     (root-caused 2026-07-12): the server runs with `"env": {}`, so cc-glm's
     `exec claude "$@"` dies with `line 56: exec: claude: not found` (or degrades
@@ -424,8 +466,7 @@ def _agentic_cli_env() -> Dict[str, str]:
     extra = []
     node_path = shutil.which("node") or _find_mise_node()
     node_bin = os.path.dirname(node_path) if node_path else ""
-    claude_path = shutil.which("claude") or os.path.expanduser("~/.local/bin/claude")
-    claude_bin = os.path.dirname(claude_path) if os.path.exists(claude_path) else ""
+    claude_bin = os.path.dirname(_CLAUDE_BIN) if os.path.sep in _CLAUDE_BIN else ""
     ccbrain_bin = os.path.dirname(_CC_BRAIN_BIN) if os.path.sep in _CC_BRAIN_BIN else ""
     for d in (ccbrain_bin, claude_bin, node_bin):
         if d and d not in extra:
@@ -953,8 +994,16 @@ def call_codex(
     prompt: str,
     model: str,
     effort: Optional[str] = None,
+    tools: str = "none",
+    cwd: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Call Codex tools-off: `codex exec <lean flags> -C <empty dir> -m <model> -`.
+    """Call Codex. `tools` defaults to none.
+
+    tools=read / write run in `cwd` (required) with the shell tool on, inside Codex's
+    own read-only or workspace-write sandbox (`_CODEX_SANDBOX`). read stops writes, not
+    reads: Codex can still read outside `cwd`. No role order offers Codex.
+    The rest of this docstring describes tools=none:
+    `codex exec <lean flags> -C <empty dir> -m <model> -`.
 
     The prompt goes on stdin (`-` plus `input=`), which also closes stdin: on an
     open stdin `codex exec` waits for EOF (lean-rig, 2026-11-06). No shell tool,
@@ -969,13 +1018,14 @@ def call_codex(
     """
     # Validate model name to prevent argument injection via model string
     _validate_model_name(model)
+    tools_cwd = _tools_cwd(tools, cwd, "codex")
 
     started = time.perf_counter()
     limit = _timeout(CODEX_TIMEOUT_SECONDS)
     try:
         with tempfile.TemporaryDirectory(prefix="brain-router-codex-") as workdir:
             result = _run_provider(
-                _codex_exec_base(effort=effort) + ["-C", workdir, "-m", model, "-"],
+                _codex_argv(effort, tools) + ["-C", tools_cwd or workdir, "-m", model, "-"],
                 # `input=` opens a stdin pipe and closes it. Passing stdin= as
                 # well raises ValueError ("stdin and input arguments may not
                 # both be used") -- 308 validation_errors in the log once.
@@ -1440,9 +1490,10 @@ def call_kimi(
 
 
 # ============================================================================
-# Agentic worker backend (spec 002) — the Claude worker only: `cc-brain claude`
-# in the REAL working directory, tools on. Non-Claude workers run tools-off
-# (lean-rig §6). The prompt is one argv token after -p, never echoed.
+# Agentic worker backend (spec 002) — the Claude worker only: `cc-brain claude`, or
+# plain `claude`, in the REAL working directory with the tools the call asks for
+# (tools=none: an empty temp folder).
+# The prompt is one argv token after -p, never echoed.
 # ============================================================================
 
 
@@ -1501,23 +1552,29 @@ CLAUDE_DENY_RESET_HARD = ",".join(
 
 def call_anthropic_agentic(prompt: str, model: str, cwd: Optional[str] = None,
                            effort: Optional[str] = None, tools: str = "none") -> Dict[str, Any]:
-    """Agentic Anthropic (Opus/Sonnet/Haiku) worker: `cc-brain claude -p` in
-    the REAL cwd. This is the agentic-CLI fallback for: the codex-orchestrator
-    adversary case (codex can't be its own adversary) AND the GLM+codex-both-
+    """Agentic Anthropic (Opus/Sonnet/Haiku) worker: `cc-brain claude -p` (plain
+    `claude -p` without cc-brain, `_claude_command`).
+    tools: none gives it no tool at all and runs it in an empty temp folder, so the
+    caller's CLAUDE.md and .claude/ are not there to load; read gives Read, Grep and
+    Glob in `cwd`; write gives the default set unprompted in `cwd`.
+    This is the agentic-CLI fallback for: the codex-orchestrator adversary case (codex can't be its own adversary) AND the GLM+codex-both-
     exhausted final fallback (spec 002 SC-4, SC-8). The resolved candidate's
     model id (e.g. claude-sonnet-5 / claude-opus-4-8) is passed via --model."""
     _validate_model_name(model)
     tools_cwd = _tools_cwd(tools, cwd, "anthropic-cli")
-    cwd = tools_cwd or _resolve_agentic_cwd(cwd, "anthropic-cli")
     started = time.perf_counter()
-    # Today every Claude call runs with Read, Edit, Write and Bash, whatever the role,
-    # so tools=none and tools=write are the same call. Only read narrows it.
-    read_only = tools == "read"
+    command = _claude_command()
+    label = " ".join(os.path.basename(part) for part in command)
+    # `--tools ""` is the CLI's own "no built-in tools" (claude --help, 2.1.358). MCP
+    # tools are not built-in, hence --strict-mcp-config on every mode but write.
+    tool_set = {"none": "", "read": "Read,Grep,Glob", "write": "default"}[tools]
+    # AGENTIC_SYSTEM calls an answer without a tool call a failure, so a worker with no
+    # tools gets the text-only directive.
+    system = CAVEMAN_SYSTEM if tools == "none" else AGENTIC_SYSTEM
     argv = [
-        _CC_BRAIN_BIN,
-        "claude",
+        *command,
         "-p",
-        f"{AGENTIC_SYSTEM}\n\n{prompt}",
+        f"{system}\n\n{prompt}",
         "--model",
         model,
         "--safe-mode",
@@ -1525,19 +1582,20 @@ def call_anthropic_agentic(prompt: str, model: str, cwd: Optional[str] = None,
         "--no-chrome",
         "--no-session-persistence",
         "--tools",
-        "Read,Grep,Glob" if read_only else "default",
+        tool_set,
         "--output-format",
         "json",
-        "--allowedTools",
-        "Read,Grep,Glob" if read_only else "Read,Edit,Write,Bash",
         "--permission-mode",
-        "dontAsk" if read_only else "bypassPermissions",
+        "bypassPermissions" if tools == "write" else "dontAsk",
     ]
-    if not read_only:
+    if tools == "write":
         # Second layer under the PATH git shim (guard/): deny rules hold under bypassPermissions.
-        argv += ["--disallowedTools", CLAUDE_DENY_RESET_HARD]
-    if read_only:
+        argv += ["--allowedTools", "Read,Edit,Write,Bash",
+                 "--disallowedTools", CLAUDE_DENY_RESET_HARD]
+    else:
         argv.append("--strict-mcp-config")
+        if tools == "read":
+            argv += ["--allowedTools", tool_set]
     if effort:
         if effort not in ("low", "medium", "high", "xhigh", "max"):
             raise BackendError(f"claude has no effort level {effort!r}", backend="anthropic-cli",
@@ -1545,22 +1603,24 @@ def call_anthropic_agentic(prompt: str, model: str, cwd: Optional[str] = None,
         argv += ["--effort", effort]
     limit = _timeout(AGENTIC_TIMEOUT_SECONDS)
     try:
-        result = _run_provider(
-            argv,
-            # inherited stdin is the MCP stdio pipe; the CLIs wait on it
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=limit,
-            check=False,
-            cwd=cwd,
-            # One login: the caller's CLAUDE_CONFIG_DIR passes through, else claude uses ~/.claude.
-            env=_agentic_cli_env(),
-        )
+        with (contextlib.nullcontext(tools_cwd) if tools_cwd
+              else tempfile.TemporaryDirectory(prefix="brain-router-claude-")) as run_in:
+            result = _run_provider(
+                argv,
+                # inherited stdin is the MCP stdio pipe; the CLIs wait on it
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=limit,
+                check=False,
+                cwd=run_in,
+                # One login: the caller's CLAUDE_CONFIG_DIR passes through, else claude uses ~/.claude.
+                env=_agentic_cli_env(),
+            )
         _raise_cli_failure(
             provider="Anthropic",
             backend="anthropic-cli",
-            default_msg="cc-brain claude agentic subprocess failed",
+            default_msg=f"{label} agentic subprocess failed",
             result=result,
             started=started,
         )
@@ -1570,13 +1630,13 @@ def call_anthropic_agentic(prompt: str, model: str, cwd: Optional[str] = None,
         elapsed_ms = round((time.perf_counter() - started) * 1000)
         raise BackendTransientError(
             "anthropic-cli",
-            f"cc-brain claude agentic subprocess timed out after {limit:.0f}s",
+            f"{label} agentic subprocess timed out after {limit:.0f}s",
             failure_kind="timeout",
             elapsed_ms=elapsed_ms,
         )
     except FileNotFoundError:
         raise BackendError(
-            "cc-brain binary not found on PATH",
+            f"{command[0]} not found (the Claude worker needs the `claude` CLI)",
             backend="anthropic-cli",
             failure_kind="configuration_error",
             elapsed_ms=round((time.perf_counter() - started) * 1000),
@@ -1671,7 +1731,7 @@ def call_fm(prompt: str, host: str) -> Dict[str, Any]:
 
 
 # ============================================================================
-# Ollama (gpt-oss:20b on the host's own Ollama, `simple` only)
+# Ollama (a model on the host's own Ollama, `simple` only)
 # ============================================================================
 
 # lean-rig §6 and MEASURE-gptoss.md: CPU-only at ~8.5 tok/s generation and a
@@ -1683,6 +1743,7 @@ OLLAMA_LOCK_WAIT_SECONDS = 5
 OLLAMA_PS_TIMEOUT_SECONDS = 5
 OLLAMA_GENERATE_PORT = 11435
 OLLAMA_MAX_PROMPT_CHARS = 4000
+OLLAMA_PREFIX = "ollama/"  # router ids for Ollama models other than gpt-oss: ollama/qwen3:8b
 OLLAMA_LOCK = os.path.expanduser("~/.local/state/brain-router-gpt-oss.lock")
 
 
@@ -1703,8 +1764,18 @@ async def _ollama_lock(path: str, wait: float) -> Optional[int]:
             await asyncio.sleep(0.1)
 
 
-async def call_ollama(prompt: str, host: str, model: str) -> Dict[str, Any]:
-    """Bounded text inference on the approved private endpoint. Auth: tailnet ACLs."""
+async def call_ollama(prompt: str, host: str, model: str,
+                      own_endpoint: bool = False) -> Dict[str, Any]:
+    """Bounded text inference on a private endpoint. `model` is an Ollama name, with or
+    without the router's `ollama/` prefix.
+
+    own_endpoint=False is the rule for MOHAN_OLLAMA_HOST: loopback or tailnet, port
+    11435 only (auth: tailnet ACLs). True is for an `ollama_host` the user set in
+    config.toml: this machine only, any port."""
+    if model.lower().startswith(OLLAMA_PREFIX):
+        model = model[len(OLLAMA_PREFIX):]
+    if ":" not in model.rsplit("/", 1)[-1]:
+        model += ":latest"  # the name /api/ps reports for an untagged model
     started = time.perf_counter()
 
     def fail(message: str, kind: str) -> BackendError:
@@ -1713,14 +1784,21 @@ async def call_ollama(prompt: str, host: str, model: str) -> Dict[str, Any]:
 
     try:
         url = urlsplit(host or "")
-        address = ipaddress.ip_address(url.hostname or "")
+        name = url.hostname or ""
+        address = ipaddress.ip_address("127.0.0.1" if own_endpoint and name == "localhost" else name)
         valid = (url.scheme == "http" and not url.username and not url.password
-                 and url.path in ("", "/") and not url.query and not url.fragment
-                 and (address.is_loopback or address in ipaddress.ip_network("100.64.0.0/10")))
-        # I17: gpt-oss serves on :11435 only; :11434 is the bge-m3 embedder.
-        valid = valid and url.port == OLLAMA_GENERATE_PORT  # a malformed port raises
+                 and url.path in ("", "/") and not url.query and not url.fragment)
+        if own_endpoint:
+            valid = valid and address.is_loopback and bool(url.port)  # a malformed port raises
+        else:
+            valid = valid and (address.is_loopback or address in ipaddress.ip_network("100.64.0.0/10"))
+            # I17: gpt-oss serves on :11435 only; :11434 is the bge-m3 embedder.
+            valid = valid and url.port == OLLAMA_GENERATE_PORT
     except ValueError:
         valid = False
+    if not valid and own_endpoint:
+        raise fail("ollama_host must be HTTP on this machine with a port, like "
+                   "http://127.0.0.1:11434", "configuration_error")
     if not valid:
         raise fail(f"Ollama endpoint must be loopback or tailnet HTTP on "
                    f":{OLLAMA_GENERATE_PORT}", "configuration_error")
@@ -1729,7 +1807,10 @@ async def call_ollama(prompt: str, host: str, model: str) -> Dict[str, Any]:
         raise fail("Ollama input exceeds the text tier limit", "input_too_large")
     if _FM_TOOL_SHAPED.search(prompt):
         raise fail("Text-only Ollama task needs tools", "needs_tools")
-    base = host.rstrip("/")
+    # Rebuilt from the checked parts: a bare "#", "?", "@" or stray whitespace in `host`
+    # passes the checks above and would corrupt `base + "/api/ps"`.
+    authority = f"[{address}]" if address.version == 6 else str(address)
+    base = f"http://{authority}:{url.port}"
     try:
         async with httpx.AsyncClient(timeout=_timeout(OLLAMA_PS_TIMEOUT_SECONDS),
                                      trust_env=False) as client:
@@ -1752,7 +1833,9 @@ async def call_ollama(prompt: str, host: str, model: str) -> Dict[str, Any]:
                                      trust_env=False) as client:
             response = await _within(client.post(base + "/api/generate", json={
                 "model": model, "prompt": prompt, "system": FM_SYSTEM, "stream": False,
-                "options": {"num_predict": 512, "num_ctx": 8192, "num_thread": 2},
+                # Two threads is the CPU budget of Mohan's host; elsewhere Ollama decides.
+                "options": {"num_predict": 512, "num_ctx": 8192,
+                            **({} if own_endpoint else {"num_thread": 2})},
                 # Default GPT-OSS reasoning consumed the entire bounded output in live tests.
                 **({"think": "low"} if model.startswith("gpt-oss:") else {}),
             }), OLLAMA_TIMEOUT_SECONDS)
