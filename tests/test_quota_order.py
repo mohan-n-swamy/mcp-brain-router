@@ -304,3 +304,12 @@ async def test_quota_ordered_respects_aliases_and_custom_order():
     assert reordered.roles["thinker"] == [
         "grok-4.7", "gemini-4-carbon-high", "gemini-4-neon-xhigh", "claude-opus-5-6", "claude-fable-5-2"
     ]
+
+
+def test_anthropic_quota_ignores_the_claude_oh_cache(tmp_path):
+    # The router never uses ~/.claude-oh, so its free pool must not mask a hot ~/.claude pool.
+    def cache(pct):
+        return json.dumps({"buckets": [{"key": "5h", "pct": pct, "resets_at": time.time() + 3600}]})
+    (tmp_path / ".anthropic-quota.cache").write_text(cache(100))
+    (tmp_path / ".anthropic-quota.oh.cache").write_text(cache(0))
+    assert quota.read(tmp_path)["anthropic"]["five_hour"] == 100
