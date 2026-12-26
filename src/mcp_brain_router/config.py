@@ -169,7 +169,7 @@ _TOP = (("claude-opus-5-6", "max"), ("claude-fable-5-2", "max"), ("gemini-4-neon
 # at the same prices as 5.5 ($4/$20 and $2/$10 MTok, 1M ctx / 128K out). Direct
 # Claude CLI slots upgrade to 5.6 everywhere (thinker, adversary, writer, coder,
 # processor, qa). agy 1.6.1 only serves Claude 5.5, so agy-claude-*-5-5 remains
-# separate from 5.6 in FAMILIES since 5.5 != 5.6 (it previously led coder/qa to
+# separate from 5.6 in FAMILIES since 5.5 != 5.6 (it previously led coder to
 # preserve Ultra quota; superseded below for coder and qa). Note: 5.6
 # biology/cyber/crypto/pretraining safeguards may route risky queries to older
 # models server-side.
