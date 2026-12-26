@@ -547,6 +547,9 @@ def run_dry_run() -> int:
 
 def main(argv: Optional[List[str]] = None):
     """Main installer entry point."""
+    if argv is None:
+        prog = Path(sys.argv[0]).stem if sys.argv else ""
+        argv = sys.argv[1:] if prog in ("mcp-brain-router-install", "install") else []
     args = parse_args(argv)
     if args.dry_run:
         return run_dry_run()
