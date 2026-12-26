@@ -8,6 +8,7 @@ from __future__ import annotations
 # rigor: small
 from datetime import datetime, timezone
 import json
+import sys
 import os
 import time
 from unittest.mock import patch
@@ -156,7 +157,8 @@ class Calls:
         return {"content": "answer", "usage": None}
 
     async def walk(self, role, quota_dict, orchestrator="grok", data_class=None):
-        patches = (patch.object(backends, "call_antigravity", lambda p, m, effort=None, **kw: self._go(p, m)),
+        patches = (patch.object(backends, "_AGY_BIN", sys.executable),
+                   patch.object(backends, "call_antigravity", lambda p, m, effort=None, **kw: self._go(p, m)),
                    patch.object(backends, "call_anthropic_agentic", lambda p, m, cwd=None, effort=None, **kw: self._go(p, m)),
                    patch.object(backends, "call_grok", lambda p, m, effort=None, **kw: self._go(p, m)),
                    patch.object(quota, "read", lambda: quota_dict),

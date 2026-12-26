@@ -7,9 +7,15 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 from unittest.mock import MagicMock, patch
 
 import pytest
+
+
+@pytest.fixture(autouse=True)
+def _fake_agy_bin(monkeypatch):
+    monkeypatch.setattr(backends, "_AGY_BIN", sys.executable)
 
 from mcp_brain_router import backends, server
 from mcp_brain_router.backends import BackendError, call_antigravity, call_grok

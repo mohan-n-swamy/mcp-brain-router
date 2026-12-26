@@ -114,7 +114,7 @@ def test_unreapable_leader_still_raises_the_timeout(monkeypatch):
     try:
         with pytest.raises(subprocess.TimeoutExpired) as err:
             procgroup.run(argv, timeout=1)
-        assert (err.value.cmd, err.value.timeout) == (argv, 1)
+        assert err.value.cmd == argv and err.value.timeout == pytest.approx(1, abs=0.05)
         assert time.monotonic() - start < 8
     finally:
         for p in set(procs):

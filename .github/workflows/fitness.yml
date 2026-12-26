@@ -35,8 +35,9 @@ jobs:
           uv --version
           sudo apt-get update -q && sudo apt-get install -y -q bubblewrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          /usr/bin/bwrap --unshare-all --share-net --die-with-parent --new-session --cap-drop ALL --ro-bind / / --proc /proc --dev /dev --tmpfs /tmp /bin/true
       - name: Run pytest suite (no private token required)
-        run: uv run --extra dev pytest -q
+        run: uv run --locked --extra dev pytest -q
   fitness:
     runs-on: ubuntu-24.04
     timeout-minutes: 30

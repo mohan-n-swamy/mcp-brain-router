@@ -23,6 +23,7 @@ class _R:
 def _run(monkeypatch, card):
     rb = _load()
     from mcp_brain_router import router
+    from mcp_brain_router.config import Config
     seen = {}
 
     async def fake_route(complexity, prompt, model_override=None, config=None,
@@ -32,6 +33,7 @@ def _run(monkeypatch, card):
     async def fake_agentic(backend, prompt, model, config, cwd=None, effort=None):
         seen.update(model=model, effort=effort, backend=backend); return _R()
 
+    monkeypatch.setattr(Config, "load", classmethod(lambda cls, *a, **k: cls(grok_enabled=True, codex_enabled=True)))
     monkeypatch.setattr(router, "route", fake_route)
     monkeypatch.setattr(router, "_route_agentic", fake_agentic)
     monkeypatch.setattr(rb, "build_prompt", lambda f, cwd: "p")
@@ -61,10 +63,12 @@ def test_non_reasoning_maps_to_low_on_direct_backend(monkeypatch):
 def test_failed_trial_keeps_error_text(monkeypatch):
     rb = _load()
     from mcp_brain_router import router
+    from mcp_brain_router.config import Config
 
     async def boom(*a, **k):
         raise RuntimeError("model is not supported when using Codex")
 
+    monkeypatch.setattr(Config, "load", classmethod(lambda cls, *a, **k: cls(grok_enabled=True, codex_enabled=True)))
     monkeypatch.setattr(router, "route", boom)
     monkeypatch.setattr(rb, "build_prompt", lambda f, cwd: "p")
     t = asyncio.run(rb.run_card_trial({"slug": "gpt-oss-20b", "model": "gpt-oss-20b",
