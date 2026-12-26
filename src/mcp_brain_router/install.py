@@ -16,6 +16,7 @@ Flow:
 8. Summary + next steps
 """
 
+import argparse
 import getpass
 import os
 import shutil
@@ -23,7 +24,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 # Import actual config module
 from mcp_brain_router.config import (
@@ -62,7 +63,7 @@ def print_banner():
     print()
 
 
-def prompt_for_key(label: str, required: bool = True) -> Optional[str]:
+def prompt_for_key(label: str, required: bool = False) -> Optional[str]:
     """
     Prompt for an API key using getpass (hidden input).
 
@@ -501,8 +502,58 @@ def print_summary(
     print()
 
 
-def main():
+def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
+    """Parse CLI arguments for mcp-brain-router-install."""
+    parser = argparse.ArgumentParser(
+        prog="mcp-brain-router-install",
+        description=(
+            "Interactive installer for mcp-brain-router. "
+            "Every API key prompt can be skipped by pressing Enter."
+        ),
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Print what would be written and where without writing files or changing registrations.",
+    )
+    return parser.parse_args(argv)
+
+
+def run_dry_run() -> int:
+    """Print planned config writes and client registrations without writing anything."""
+    config_file = CONFIG_FILE
+    existing_exists = config_file.exists()
+    codex_found = detect_codex_on_path()
+    grok_found = shutil.which("grok") is not None
+    headroom_detected = detect_headroom_proxy()
+
+    print("Dry run: no files will be written and no client registrations will be changed.")
+    print()
+    action = "update" if existing_exists else "create"
+    print(f"Would {action} config file: {config_file} (mode 0600)")
+    print("  deepseek_key: <optional; press Enter to skip in interactive run>")
+    print(f"  codex_enabled: false (default; codex CLI {'found' if codex_found else 'not found'} on PATH)")
+    print(f"  grok_enabled: {'true' if grok_found else 'false'} (grok CLI {'found' if grok_found else 'not found'} on PATH)")
+    print(f"  headroom_base_url: {headroom_detected or '<not set>'}")
+    print()
+    print("Client registrations:")
+    for label, binary, _list_cmd, add_cmd in _registration_specs(sys.executable):
+        if shutil.which(binary) is not None:
+            print(f"  Would register in {label}: {' '.join(add_cmd)}")
+        else:
+            print(f"  Skip {label}: '{binary}' not found on PATH")
+    return 0
+
+
+def main(argv: Optional[List[str]] = None):
     """Main installer entry point."""
+    if argv is None:
+        prog = Path(sys.argv[0]).stem if sys.argv else ""
+        argv = sys.argv[1:] if prog in ("mcp-brain-router-install", "install") else []
+    args = parse_args(argv)
+    if args.dry_run:
+        return run_dry_run()
+
     try:
         print_banner()
 
