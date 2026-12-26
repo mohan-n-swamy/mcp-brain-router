@@ -483,10 +483,10 @@ _CLI_QUOTA_MARKERS = (
 )
 
 
-# A login whose seat or plan is gone (live 2026-12-18 on ~/.claude-oh: "Claude Code can't use your
+# A login whose seat or plan is gone (live 2026-12-18: "Claude Code can't use your
 # Claude subscription ... payment is past due, its plan has ended, or you don't have a seat"). Like a
-# spent quota it is a fact about this login, not this task, so the next login, then the next
-# candidate, must get the task; before this the whole Claude route failed on the first profile.
+# spent quota it is a fact about this login, not this task, so the next candidate
+# must get the task.
 _CLI_LOGIN_REFUSED_MARKERS = (
     "can't use your claude subscription",
     "can\u2019t use your claude subscription",
@@ -1544,58 +1544,28 @@ def call_anthropic_agentic(prompt: str, model: str, cwd: Optional[str] = None,
                                failure_kind="validation_error")
         argv += ["--effort", effort]
     limit = _timeout(AGENTIC_TIMEOUT_SECONDS)
-    # Dual Claude auth profiles: if caller did not pin CLAUDE_CONFIG_DIR and
-    # ~/.claude-oh/.credentials.json exists, try Orange first then Personal on quota.
-    if os.environ.get("CLAUDE_CONFIG_DIR"):
-        config_dirs: list[Optional[str]] = [os.environ["CLAUDE_CONFIG_DIR"]]
-    elif os.environ.get("BRAIN_ROUTER_CLAUDE_PROFILES"):
-        config_dirs = [
-            os.path.expanduser(x.strip())
-            for x in os.environ["BRAIN_ROUTER_CLAUDE_PROFILES"].split(",")
-            if x.strip()
-        ]
-    else:
-        oh_dir = os.path.expanduser("~/.claude-oh")
-        personal_dir = os.path.expanduser("~/.claude")
-        if os.path.isfile(os.path.join(oh_dir, ".credentials.json")):
-            config_dirs = [oh_dir, personal_dir]
-        else:
-            config_dirs = [None]
-
-    last_quota_err: Optional[Exception] = None
     try:
-        for idx, cfg_dir in enumerate(config_dirs):
-            env = _agentic_cli_env()
-            if cfg_dir:
-                env["CLAUDE_CONFIG_DIR"] = cfg_dir
-            result = _run_provider(
-                argv,
-                # inherited stdin is the MCP stdio pipe; the CLIs wait on it
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                text=True,
-                timeout=limit,
-                check=False,
-                cwd=cwd,
-                env=env,
-            )
-            try:
-                _raise_cli_failure(
-                    provider="Anthropic",
-                    backend="anthropic-cli",
-                    default_msg="cc-brain claude agentic subprocess failed",
-                    result=result,
-                    started=started,
-                )
-            except BackendQuotaError as exc:
-                last_quota_err = exc
-                if idx + 1 < len(config_dirs):
-                    continue
-                raise
-            _content, _usage = _cc_family_output(result.stdout)
-            return {"content": _content, "usage": _usage}
-        assert last_quota_err is not None
-        raise last_quota_err
+        result = _run_provider(
+            argv,
+            # inherited stdin is the MCP stdio pipe; the CLIs wait on it
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=limit,
+            check=False,
+            cwd=cwd,
+            # One login: the caller's CLAUDE_CONFIG_DIR passes through, else claude uses ~/.claude.
+            env=_agentic_cli_env(),
+        )
+        _raise_cli_failure(
+            provider="Anthropic",
+            backend="anthropic-cli",
+            default_msg="cc-brain claude agentic subprocess failed",
+            result=result,
+            started=started,
+        )
+        _content, _usage = _cc_family_output(result.stdout)
+        return {"content": _content, "usage": _usage}
     except subprocess.TimeoutExpired:
         elapsed_ms = round((time.perf_counter() - started) * 1000)
         raise BackendTransientError(
