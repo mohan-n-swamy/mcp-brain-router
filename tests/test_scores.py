@@ -17,15 +17,16 @@ def test_rows_are_sourced():
     rows = scores.load()
     assert len(rows) > 40
     assert all(r.source_url.startswith("https://") and r.read_date and r.verified in scores.VERIFIED for r in rows)
-    # every Artificial Analysis index row and the four minutes-per-task rows were read on their page;
-    # nothing else is marked page
+    # every row was read on its own page: the index, Terminal-Bench 4.1 and the four minutes-per-task rows
     index = [r for r in rows if r.measure == "aa_index_v5"]
-    assert all(r.verified == "page" for r in index)
-    assert {(r.model, r.measure) for r in rows if r.verified == "page" and r.measure != "aa_index_v5"} == {
+    board = [r for r in rows if r.measure == "vals_terminal_bench_4_1"]
+    assert index and board and all(r.verified == "page" for r in rows)
+    assert {(r.model, r.measure) for r in rows if r.verified == "page" and r.measure not in ("aa_index_v5", "vals_terminal_bench_4_1")} == {
         (m, "aa_minutes_per_task")
         for m in ("gemini-4-neon", "gemini-4-carbon", "claude-sonnet-5-5", "gemini-4-hydrogen")}
-    # one index version, never mixed
+    # one index version and one board read date, never mixed
     assert len({r.read_date for r in index}) == 1
+    assert len({r.read_date for r in board}) == 1
 
 
 @pytest.mark.parametrize("col", ["source_url", "read_date", "verified"])

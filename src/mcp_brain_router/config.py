@@ -137,11 +137,9 @@ def _role(name, job, pick_when, slots, deadline_s=15 * 60, tools="none") -> Role
     return RoleDef(name, job, pick_when, tuple(r for s in slots for r in _expand(s)), tools, deadline_s)
 
 
-_TOP = (("claude-fable-5-2", "max"), ("gemini-4-neon", "xhigh"), ("claude-opus-5-6", "max"),
+# Opus 5.6 first for thinker (Mohan, 2026-12-25) and adversary (Mohan, 2026-12-26).
+_TOP = (("claude-opus-5-6", "max"), ("claude-fable-5-2", "max"), ("gemini-4-neon", "xhigh"),
         ("gemini-4-carbon", "high"), ("grok-4.7", "xhigh"))
-# Thinker alone runs Opus 5.6 first (Mohan, 2026-12-25); adversary keeps _TOP.
-_THINKER = (("claude-opus-5-6", "max"), ("claude-fable-5-2", "max"), ("gemini-4-neon", "xhigh"),
-            ("gemini-4-carbon", "high"), ("grok-4.7", "xhigh"))
 
 # THE definition of the roles, in one place: every order, job text, deadline and
 # every string a caller reads (tool description, refusal, README block) comes from
@@ -164,25 +162,34 @@ _THINKER = (("claude-opus-5-6", "max"), ("claude-fable-5-2", "max"), ("gemini-4-
 # writer/qa (and processor step-up fallback) where frontier accuracy and lower
 # hallucination rate matter more than worker-tier efficiency.
 # Claude floors (Mohan, 2026-11-26): coder, processor/worker and qa run Claude at
-# high, so the Ultra route (agy, capped at high) is eligible and goes first; writer,
+# high, so the Ultra route (agy, capped at high) is eligible; writer,
 # thinker and adversary keep xhigh/max, so they reach direct Claude only. A Claude
 # caller's adversary never gets an agy-claude route anyway (router._same_brain, A28).
 # Claude 5.6 (2026-12-22): Anthropic released claude-opus-5-6 and claude-sonnet-5-6
 # at the same prices as 5.5 ($4/$20 and $2/$10 MTok, 1M ctx / 128K out). Direct
 # Claude CLI slots upgrade to 5.6 everywhere (thinker, adversary, writer, coder,
-# processor, qa). agy 1.6.1 only serves Claude 5.5, so agy-claude-*-5-5@high stays
-# first in coder/processor/qa to preserve Ultra quota (separate from 5.6 in FAMILIES
-# since 5.5 != 5.6). Note: 5.6 biology/cyber/crypto/pretraining safeguards may route
-# risky queries to older models server-side.
+# processor, qa). agy 1.6.1 only serves Claude 5.5, so agy-claude-*-5-5 remains
+# separate from 5.6 in FAMILIES since 5.5 != 5.6 (it previously led coder to
+# preserve Ultra quota; superseded below for coder and qa). Note: 5.6
+# biology/cyber/crypto/pretraining safeguards may route risky queries to older
+# models server-side.
+# Re-evaluation (Mohan, 2026-12-26), superseding the 2026-11-26 and 2026-12-22
+# placement of agy-claude-*-5-5 in coder and qa: Opus 5.6 leads coder
+# (Terminal-Bench 4.1: 67.17 in 20 min a task; Sonnet 5.5 63.64 in 82), which
+# spends the Claude week before Antigravity on purpose. qa keeps Carbon first,
+# so the usual checker is another provider than the usual coder. When the Claude
+# week runs ahead of pace, quota.reorder gives coder's first place to Neon.
+# simple keeps Haiku last: a Claude worker has Bash and Write even with
+# tools=none, so it must not be the usual reader of short untrusted text.
 
 ROLES: Dict[str, RoleDef] = {r.name: r for r in (
-    _role("thinker", "Plan, decide, design", "the answer is a decision, a plan or a design", _THINKER, 30 * 60,
+    _role("thinker", "Plan, decide, design", "the answer is a decision, a plan or a design", _TOP, 30 * 60,
           tools="read"),
     _role("adversary", "Review from a different provider than the author",
           "you need a second opinion on work another model wrote", _TOP, 30 * 60, tools="read"),
     _role("coder", "Scoped multi-file code changes", "the task changes code in a bounded set of files",
-          (("agy-claude-sonnet-5-5", "high"), ("claude-sonnet-5-6", "high"), ("gemini-4-neon", "high"),
-           ("agy-claude-opus-5-5", "high"), ("claude-opus-5-6", "high")),
+          (("claude-opus-5-6", "high"), ("gemini-4-neon", "high"), ("claude-sonnet-5-6", "high"),
+           ("agy-claude-sonnet-5-5", "high"), ("agy-claude-opus-5-5", "high")),
           tools="write"),
     _role("processor", "Transform and synthesise documents at volume", "many or long documents go in, one result comes out",
           (("grok-4.7", "high"), ("gemini-helium", "high"), ("gemini-4-neon", "medium"),
@@ -196,8 +203,8 @@ ROLES: Dict[str, RoleDef] = {r.name: r for r in (
           tools="read"),
     _role("qa", "Run the checks and the app against the spec; report pass or fail with evidence; change nothing",
           "work is built and needs an independent check",
-          (("gemini-4-carbon", "high"), ("agy-claude-opus-5-5", "high"), ("claude-opus-5-6", "high"),
-           ("gemini-4-neon", "high")), 30 * 60,
+          (("gemini-4-carbon", "high"), ("claude-opus-5-6", "high"), ("gemini-4-neon", "high"),
+           ("agy-claude-opus-5-5", "high")), 30 * 60,
           tools="write"),
     _role("simple", "Cheap reads, extraction, classification", "the task is short, self-contained and needs no judgment",
           ("apple-fm", ("gemini-helium", "medium"), ("claude-haiku-5-5", "medium")), 120),

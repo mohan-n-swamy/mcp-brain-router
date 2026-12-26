@@ -4,7 +4,7 @@
 
 The rule, per role, over the role's own slots, using scores.tsv (every row carries a source, a date, a flag):
   thinker, adversary, writer   rank by aa_index_v5 at the slot's level, highest first.
-  coder, qa                    rank by vals_terminal_bench_4_0 (the model's board row), highest first;
+  coder, qa                    rank by vals_terminal_bench_4_1 (the model's board row), highest first;
                                ties broken by aa_index_v5 at the slot's level.
   processor, explorer, simple  rank by aa_index_v5 at the slot's level, highest first, but a model that is
                                first in thinker is skipped (volume roles do not use the top model).
@@ -23,7 +23,7 @@ import sys
 from .config import ROLES
 from .scores import load
 
-AA, TB = "aa_index_v5", "vals_terminal_bench_4_0"
+AA, TB = "aa_index_v5", "vals_terminal_bench_4_1"
 MEASURE = {"thinker": AA, "adversary": AA, "writer": AA, "coder": TB, "qa": TB,
            "processor": AA, "explorer": AA, "simple": AA}
 VOLUME = ("processor", "explorer", "simple")
@@ -42,7 +42,8 @@ def propose(rows=None) -> dict:
 
     def fam(s):
         """004: a route scores as its model family (agy-claude-sonnet-5-5 is claude-sonnet-5-5)."""
-        return getattr(s, "family", None) or s.model
+        name = getattr(s, "family", None) or s.model
+        return name.removeprefix("agy-")
 
     def score(measure, s):
         """The sort key of a slot, or None when it has no score for the role's measure."""

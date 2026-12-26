@@ -210,35 +210,35 @@ def test_adversary_skips_the_callers_own_provider(monkeypatch):
     for caller in ("antigravity", "gemini-4-neon-xhigh"):
         a = resolve_role(Role.ADVERSARY, caller, _cfg(), mode="agentic")
         assert a.provider is not Provider.ANTIGRAVITY
-        assert a.model == "claude-fable-5-2"
+        assert a.model == "claude-opus-5-6"
     g = resolve_role(Role.ADVERSARY, "grok", _cfg(), mode="agentic")
-    assert (g.model, g.provider) == ("claude-fable-5-2", Provider.ANTHROPIC)
+    assert (g.model, g.provider) == ("claude-opus-5-6", Provider.ANTHROPIC)
 
 
 def test_adversary_start_per_caller(monkeypatch):
     monkeypatch.setattr(backends, "_AGY_BIN", "/bin/sh")
-    for caller, model in (("claude", "gemini-4-neon-xhigh"), ("grok", "claude-fable-5-2"),
-                          ("antigravity", "claude-fable-5-2")):
+    for caller, model in (("claude", "gemini-4-neon-xhigh"), ("grok", "claude-opus-5-6"),
+                          ("antigravity", "claude-opus-5-6")):
         a = resolve_role(Role.ADVERSARY, caller, _cfg(), mode="agentic")
         assert a.model == model, (caller, a.model)
     # A Claude caller never gets either Claude entry, even with Neon gone.
     c = resolve_role(Role.ADVERSARY, "claude", _cfg(), mode="agentic",
                      exhausted_providers=[Provider.ANTIGRAVITY])
     assert c.model == "grok-4.7"
-    # A Grok caller whose Fable failed gets Neon, then Opus.
+    # A Grok caller whose Opus and Fable failed gets Neon.
     g = resolve_role(Role.ADVERSARY, "grok", _cfg(), mode="agentic",
-                     skip_models=["claude-fable-5-2", "gemini-4-neon-xhigh"])
-    assert g.model == "claude-opus-5-6"
+                     skip_models=["claude-opus-5-6", "claude-fable-5-2"])
+    assert g.model == "gemini-4-neon-xhigh"
 
 
-def test_coder_first_entry_is_agy_sonnet_then_sonnet_then_neon():
+def test_coder_first_entry_is_opus_then_neon_then_sonnet():
     a = resolve_role(Role.CODER, "claude", _cfg(), mode="agentic")
-    assert (a.model, a.backend) == ("agy-claude-sonnet-5-5-high", "antigravity")
-    skip = ["agy-claude-sonnet-5-5-high"]
+    assert (a.model, a.backend) == ("claude-opus-5-6", "anthropic-cli")
+    skip = ["claude-opus-5-6"]
     b = resolve_role(Role.CODER, "claude", _cfg(), skip_models=skip, mode="agentic")
-    assert (b.model, b.backend) == ("claude-sonnet-5-6", "anthropic-cli")
-    c = resolve_role(Role.CODER, "claude", _cfg(), skip_models=skip + ["claude-sonnet-5-6"], mode="agentic")
-    assert (c.model, c.backend) == ("gemini-4-neon-high", "antigravity")
+    assert (b.model, b.backend) == ("gemini-4-neon-high", "antigravity")
+    c = resolve_role(Role.CODER, "claude", _cfg(), skip_models=skip + ["gemini-4-neon-high"], mode="agentic")
+    assert (c.model, c.backend) == ("claude-sonnet-5-6", "anthropic-cli")
 
 
 def test_antigravity_is_a_known_caller():
