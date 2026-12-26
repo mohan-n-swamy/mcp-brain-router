@@ -42,7 +42,8 @@ def propose(rows=None) -> dict:
 
     def fam(s):
         """004: a route scores as its model family (agy-claude-sonnet-5-5 is claude-sonnet-5-5)."""
-        return getattr(s, "family", None) or s.model
+        name = getattr(s, "family", None) or s.model
+        return name.removeprefix("agy-")
 
     def score(measure, s):
         """The sort key of a slot, or None when it has no score for the role's measure."""

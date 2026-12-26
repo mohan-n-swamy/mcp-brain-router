@@ -375,7 +375,7 @@ async def test_walk_passes_failed_backends():
     assert (out["backend"], out["model"], out["answer"]) == ("anthropic-cli", "claude-sonnet-5-6", "built")
 
 
-# D17: Fable then Opus both sit in thinker and adversary. A failed model skips
+# D17: Opus then Fable both sit in thinker and adversary. A failed model skips
 # itself, and so does a quota stop (the sibling is pinged first).
 
 def _two_claude_walk(first_error):
@@ -387,19 +387,13 @@ def _two_claude_walk(first_error):
             raise first_error
         return {"content": "from " + model, "usage": None}
 
-    def agy(prompt, model, effort=None, **kw):
-        seen.append(model)
-        raise BackendError("down", backend="antigravity", failure_kind="process_error",
-                           elapsed_ms=200_000)
-
-    return seen, claude, agy
+    return seen, claude
 
 
 async def test_failed_opus_falls_to_fable():
-    seen, claude, agy = _two_claude_walk(BackendError(
+    seen, claude = _two_claude_walk(BackendError(
         "died", backend="anthropic-cli", failure_kind="process_error", elapsed_ms=200_000))
-    with (patch.object(backends, "call_anthropic_agentic", side_effect=claude),
-          patch.object(backends, "call_antigravity", side_effect=agy)):
+    with patch.object(backends, "call_anthropic_agentic", side_effect=claude):
         out = await _walk(_cfg(), "adversary", orchestrator="grok")
     assert seen == ["claude-opus-5-6", "claude-fable-5-2"]
     assert out["model"] == "claude-fable-5-2"
@@ -408,19 +402,35 @@ async def test_failed_opus_falls_to_fable():
 
 async def test_claude_quota_marks_opus_only_and_fable_is_pinged():
     from mcp_brain_router.backends import BackendQuotaError
-    seen, claude, agy = _two_claude_walk(BackendQuotaError("anthropic", 429, "out"))
-
-    def grok(prompt, model, effort=None, **kw):
-        seen.append(model)
-        return {"content": "grok", "usage": None}
-
-    with (patch.object(backends, "call_anthropic_agentic", side_effect=claude),
-          patch.object(backends, "call_antigravity", side_effect=agy),
-          patch.object(backends, "call_grok", side_effect=grok)):
+    seen, claude = _two_claude_walk(BackendQuotaError("anthropic", 429, "out"))
+    with patch.object(backends, "call_anthropic_agentic", side_effect=claude):
         out = await _walk(_cfg(), "adversary", orchestrator="grok")
     # A quota stop marks Opus only: Fable is pinged (it answers), then runs.
     assert seen == ["claude-opus-5-6", "claude-fable-5-2", "claude-fable-5-2"]
     assert out["model"] == "claude-fable-5-2"
+
+
+async def test_coder_interleaved_failover_recovers_on_second_claude_after_agy_fails():
+    seen = []
+
+    def claude(prompt, model, cwd=None, effort=None, **kw):
+        seen.append(model)
+        if model == "claude-opus-5-6":
+            raise BackendError("died", backend="anthropic-cli", failure_kind="process_error",
+                               elapsed_ms=200_000)
+        return {"content": "from " + model, "usage": None}
+
+    def agy(prompt, model, effort=None, **kw):
+        seen.append(model)
+        raise BackendError("down", backend="antigravity", failure_kind="process_error",
+                           elapsed_ms=200_000)
+
+    with (patch.object(backends, "call_anthropic_agentic", side_effect=claude),
+          patch.object(backends, "call_antigravity", side_effect=agy)):
+        out = await _walk(_cfg(), "coder", orchestrator="grok")
+    assert seen == ["claude-opus-5-6", "gemini-4-neon-high", "claude-sonnet-5-6"]
+    assert out["model"] == "claude-sonnet-5-6"
+    assert out["tried"] == ["anthropic-cli", "antigravity", "anthropic-cli"]
 
 
 async def test_missing_key_or_binary_is_a_free_skip():

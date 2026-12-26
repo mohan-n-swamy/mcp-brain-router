@@ -162,22 +162,25 @@ _TOP = (("claude-opus-5-6", "max"), ("claude-fable-5-2", "max"), ("gemini-4-neon
 # writer/qa (and processor step-up fallback) where frontier accuracy and lower
 # hallucination rate matter more than worker-tier efficiency.
 # Claude floors (Mohan, 2026-11-26): coder, processor/worker and qa run Claude at
-# high, so the Ultra route (agy, capped at high) is eligible and goes first; writer,
+# high, so the Ultra route (agy, capped at high) is eligible; writer,
 # thinker and adversary keep xhigh/max, so they reach direct Claude only. A Claude
 # caller's adversary never gets an agy-claude route anyway (router._same_brain, A28).
-# Re-evaluation (Mohan, 2026-12-26), superseding "agy-claude goes first" above and below for coder
-# and qa: Opus 5.6 leads coder (Terminal-Bench 4.1: 67.17 in 20 min a task; Sonnet 5.5 63.64 in 82),
-# which spends the Claude week before Antigravity on purpose. qa keeps Carbon first, so the usual
-# checker is another provider than the usual coder. When the Claude week runs ahead of pace,
-# quota.reorder gives coder's first place to Neon. simple keeps Haiku last: a Claude worker has
-# Bash and Write even with tools=none, so it must not be the usual reader of short untrusted text.
 # Claude 5.6 (2026-12-22): Anthropic released claude-opus-5-6 and claude-sonnet-5-6
 # at the same prices as 5.5 ($4/$20 and $2/$10 MTok, 1M ctx / 128K out). Direct
 # Claude CLI slots upgrade to 5.6 everywhere (thinker, adversary, writer, coder,
-# processor, qa). agy 1.6.1 only serves Claude 5.5, so agy-claude-*-5-5@high stays
-# first in coder/processor/qa to preserve Ultra quota (separate from 5.6 in FAMILIES
-# since 5.5 != 5.6). Note: 5.6 biology/cyber/crypto/pretraining safeguards may route
-# risky queries to older models server-side.
+# processor, qa). agy 1.6.1 only serves Claude 5.5, so agy-claude-*-5-5 remains
+# separate from 5.6 in FAMILIES since 5.5 != 5.6 (it previously led coder/qa to
+# preserve Ultra quota; superseded below for coder and qa). Note: 5.6
+# biology/cyber/crypto/pretraining safeguards may route risky queries to older
+# models server-side.
+# Re-evaluation (Mohan, 2026-12-26), superseding the 2026-11-26 and 2026-12-22
+# placement of agy-claude-*-5-5 in coder and qa: Opus 5.6 leads coder
+# (Terminal-Bench 4.1: 67.17 in 20 min a task; Sonnet 5.5 63.64 in 82), which
+# spends the Claude week before Antigravity on purpose. qa keeps Carbon first,
+# so the usual checker is another provider than the usual coder. When the Claude
+# week runs ahead of pace, quota.reorder gives coder's first place to Neon.
+# simple keeps Haiku last: a Claude worker has Bash and Write even with
+# tools=none, so it must not be the usual reader of short untrusted text.
 
 ROLES: Dict[str, RoleDef] = {r.name: r for r in (
     _role("thinker", "Plan, decide, design", "the answer is a decision, a plan or a design", _TOP, 30 * 60,

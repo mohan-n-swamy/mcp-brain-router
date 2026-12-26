@@ -46,7 +46,8 @@ def test_pace():
     q = {"anthropic": Q(weekly=80, left_days=4), "antigravity": Q(weekly=10, left_days=6)}
     # coder leads with Opus 5.6 (anthropic, ahead): it yields first place to Neon, the rest keep their order
     new, why = models("coder", q)
-    assert new[:3] == ["gemini-4-neon", "claude-opus-5-6", "claude-sonnet-5-6"]
+    assert new == ["gemini-4-neon", "claude-opus-5-6", "claude-sonnet-5-6",
+                   "agy-claude-sonnet-5-5", "agy-claude-opus-5-5"]
     assert "anthropic yields first place" in why
     # an anthropic-first volume order still yields first place to the on-pace provider
     slots = [Slot("claude-sonnet-5-5", "xhigh"), Slot("gemini-4-neon", "high"), Slot("claude-opus-5-5", "xhigh")]
