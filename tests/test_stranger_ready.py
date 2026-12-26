@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import sys
 from unittest.mock import MagicMock, patch
 
 import httpx
@@ -289,7 +290,8 @@ async def test_ollama_prefix_is_stripped_whatever_its_case(ollama, model):
     assert ollama[0]["model"] == "qwen3:latest"
 
 
-async def test_a_url_in_a_simple_prompt_neither_skips_antigravity_nor_grants_read():
+async def test_a_url_in_a_simple_prompt_neither_skips_antigravity_nor_grants_read(monkeypatch):
+    monkeypatch.setattr(backends, "_AGY_BIN", sys.executable)
     cfg = Config(roles={"simple": ["gemini-4-hydrogen-medium", HAIKU]})
     with patch.object(server, "_load_config", return_value=cfg), patch.object(server, "_log_delegation"), \
             patch.object(backends, "call_antigravity", return_value={"content": "a", "usage": None}) as agy, \
