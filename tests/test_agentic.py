@@ -133,7 +133,7 @@ class TestSC6Argv:
         bad = "/no/such/dir/rt_probe_does_not_exist_12345"
         with patch("mcp_brain_router.backends._run_provider") as mrun:
             with pytest.raises(backends.BackendError, match="not a directory"):
-                backends.call_anthropic_agentic("p", "claude-sonnet-5", bad)
+                backends.call_anthropic_agentic("p", "claude-sonnet-5", bad, tools="read")
             mrun.assert_not_called()
 
     def test_grok_runs_tools_off_with_prompt_file_and_json(self):

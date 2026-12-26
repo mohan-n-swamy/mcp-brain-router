@@ -115,7 +115,8 @@ Roles (generated from `config.ROLES`; edit the table, then re-render this block)
 `orchestrator` is never
 router-selected. Role calls require an absolute `cwd`. Claude candidates run
 through `cc-brain claude` if `cc-brain` is installed, else plain `claude`, in
-`cwd` with the tools the call asks for. The adversary role skips the
+`cwd` with the tools the call asks for (with `tools=none`, in an empty temp folder).
+The adversary role skips the
 orchestrator's own provider; the other roles walk their order, own provider
 included.
 

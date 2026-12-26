@@ -214,6 +214,10 @@ def write_config(
 
     Returns:
         Path to the written config file
+
+    Raises:
+        ConfigError: an existing file cannot be loaded. It is left as it was, because
+            rewriting it would drop the stored key and ollama_host.
     """
     ensure_config_dir()
     config_file = CONFIG_FILE
@@ -223,12 +227,7 @@ def write_config(
     if codex_enabled and codex_model:
         model_overrides = {"adversarial": codex_model}
 
-    existing = None
-    if config_file.exists():
-        try:
-            existing = Config.load()
-        except ConfigError:
-            existing = None
+    existing = Config.load() if config_file.exists() else None
 
     config = Config(
         # Skipping the prompt on a rerun keeps the stored key.
@@ -555,6 +554,11 @@ def main():
 
     except KeyboardInterrupt:
         print("\n" + Color.RED + "Installation cancelled by user." + Color.RESET)
+        return 1
+    except ConfigError as e:
+        print(f"\n{Color.RED}Installation stopped: the existing config cannot be loaded, "
+              f"so it was left unchanged.{Color.RESET}\n  {CONFIG_FILE}\n  {e}\n"
+              "Fix it (or move it aside), then rerun mcp-brain-router-install.")
         return 1
     except Exception as e:
         print(f"\n{Color.RED}Installation failed: {e}{Color.RESET}")

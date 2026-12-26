@@ -199,16 +199,17 @@ async def test_simple_prompt_naming_a_path_runs_antigravity_with_read_not_haiku(
     assert "antigravity:needs_tools" not in r["failures"]
 
 
-async def test_simple_prompt_naming_a_url_still_skips_antigravity_with_needs_tools():
+async def test_simple_prompt_naming_a_url_runs_antigravity_tools_off():
     cfg = Config(roles={"simple": ["gemini-4-hydrogen-medium", "claude-haiku-5-5"]})
     with patch.object(server, "_load_config", return_value=cfg), patch.object(server, "_log_delegation"), \
-            patch("mcp_brain_router.router.backends.call_antigravity") as agy, \
-            patch("mcp_brain_router.router.backends.call_anthropic_agentic",
-                  return_value={"content": "from claude", "usage": None}):
+            patch("mcp_brain_router.router.backends.call_antigravity",
+                  return_value={"content": "from agy", "usage": None}) as agy, \
+            patch("mcp_brain_router.router.backends.call_anthropic_agentic") as claude:
         r = await server._delegate_role_impl("simple", "summarise https://example.com/a", "grok",
                                              mode="agentic", cwd="/tmp", data_class="personal")
-    agy.assert_not_called()
-    assert r["backend"] == "anthropic-cli" and "antigravity:needs_tools" in r["failures"]
+    claude.assert_not_called()
+    assert agy.call_args.kwargs == {} and r["tools"] == "none"
+    assert r["backend"] == "antigravity" and "antigravity:needs_tools" not in r["failures"]
 
 
 async def test_tools_off_unchanged_the_path_skip_does_not_apply_when_tools_are_asked():
@@ -561,19 +562,20 @@ async def test_non_tool_providers_skipped_with_needs_tools_and_reported_as_none(
         assert expected in r["failures"]
 
 
-async def test_simple_url_prompt_skips_antigravity_in_read_mode():
+async def test_simple_url_prompt_runs_antigravity_in_read_mode():
     cfg = Config(roles={"simple": ["gemini-4-hydrogen-medium", "claude-haiku-5-5"]})
     with patch.object(server, "_load_config", return_value=cfg), \
             patch.object(server, "_log_delegation"), \
-            patch("mcp_brain_router.router.backends.call_antigravity") as agy, \
-            patch("mcp_brain_router.router.backends.call_anthropic_agentic",
-                  return_value={"content": "from claude", "usage": None}):
+            patch("mcp_brain_router.router.backends.call_antigravity",
+                  return_value={"content": "from agy", "usage": None}) as agy, \
+            patch("mcp_brain_router.router.backends.call_anthropic_agentic") as claude:
         r = await server._delegate_role_impl(
             "simple", "summarize https://example.com/article", "grok",
             mode="agentic", cwd="/tmp", data_class="personal", tools="read",
         )
-    agy.assert_not_called()
-    assert r["backend"] == "anthropic-cli" and "antigravity:needs_tools" in r["failures"]
+    claude.assert_not_called()
+    assert agy.call_args.kwargs == {"tools": "read", "cwd": "/tmp"}
+    assert r["backend"] == "antigravity" and "antigravity:needs_tools" not in r["failures"]
 
 
 # ---- #31 cross-provider review (gemini-4-carbon-high), findings 2, 3, 4 ----
