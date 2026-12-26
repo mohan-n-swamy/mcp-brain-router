@@ -1,9 +1,8 @@
 """CI runs I22 for real: the fitness workflow ensures and proves policy-check.sh's prerequisites.
 
 scripts/policy-check.sh exits 2 (infra) without uv (or pytest plus this package) and without a working
-/usr/bin/bwrap; the workflow turns exit 2 into a warning. On the Annapurna self-hosted runner both are
-preinstalled and there is no passwordless sudo, so the prerequisite step reuses existing tools, only
-attempts installs when missing (uv into $RUNNER_TEMP; bubblewrap only if sudo -n succeeds, else exit 2),
+/usr/bin/bwrap; the workflow turns exit 2 into a warning. On GitHub-hosted ubuntu-24.04, the prerequisite step installs uv into $RUNNER_TEMP (checksum-pinned)
+and bubblewrap when missing, sets sysctl for unprivileged userns,
 and proves /usr/bin/bwrap with a real run.
 """
 import re
@@ -14,7 +13,8 @@ WORKFLOW = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "f
 
 def _steps():
     text = WORKFLOW.read_text()
-    parts = re.split(r"^      - (?=name: |uses: )", text, flags=re.M)
+    fitness_job = text.split("\n  fitness:\n", 1)[1]
+    parts = re.split(r"^      - (?=name: |uses: )", fitness_job, flags=re.M)
     return parts[1:]
 
 
@@ -36,8 +36,7 @@ def test_policy_check_prerequisites_run_before_fitness():
     assert re.search(r'echo "[0-9a-f]{64}  \$RUNNER_TEMP/uv\.tgz" \| sha256sum -c -', step)
     assert '"$RUNNER_TEMP/uv"' in step
     assert "sudo install" not in step
-    # bubblewrap at the path policy-check.sh reads, only installed via sudo -n if missing, proven by a run
-    assert "sudo -n true" in step
+    # bubblewrap at the path policy-check.sh reads, installed if missing on ubuntu-24.04, proven by a run
     assert "apt-get install -y -q bubblewrap" in step
     assert "kernel.apparmor_restrict_unprivileged_userns=0" in step
     assert re.search(r"^\s*/usr/bin/bwrap --unshare-all .* /bin/true$", step, flags=re.M)

@@ -1,12 +1,12 @@
-# fitness: PLAN.md §7 repo rows (I22) and §8's seam check, freeze check and gitleaks, on every PR and on main.
+# fitness: PLAN.md §7 repo rows (I22) and §8's seam check, freeze check, gitleaks, and full pytest suite,
+# on every PR and on main — running on GitHub-hosted ubuntu-24.04 (no self-hosted runner on annapurna).
 # checks/fitness.sh lives in dotagents, which is private: with the RIG_READ_TOKEN secret (fine-grained, read-only:
 # contents of dotagents, its issues for the freeze check, and pull requests of the four rig repos for the
-# freeze-waiver history) CI checks it out beside this repo and fitness.sh
-# builds HOME as a temp dir holding each at its home path. Without it the fitness step skips with exit 2 (infra),
-# a warning: infra never freezes (§7), a red main does (§8). Pinned: actions by commit SHA, gitleaks and uv by
-# checksum. With the token, policy-check.sh's prerequisites (uv, a working bwrap) are installed and proven first.
-# No pull_request_target.
-# Source: dotagents specs/lean-rig/ci/mcp-brain-router.yml (the fitness PR); keep the two in step.
+# freeze-waiver history) CI checks it out beside this repo and fitness.sh builds HOME as a temp dir holding each
+# at its home path. Without it the fitness step skips with exit 2 (infra), a warning: infra never freezes (§7),
+# a red main does (§8). The `test` job runs the full suite with no private token.
+# Pinned: actions by commit SHA, gitleaks and uv by checksum. No pull_request_target.
+# Source: dotagents specs/lean-rig/ci/mcp-brain-router.yml; keep the two in step.
 name: fitness
 on:
   pull_request:
@@ -15,8 +15,31 @@ on:
 permissions:
   contents: read
 jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv (checksum-pinned) and bubblewrap
+        run: |
+          if ! command -v uv >/dev/null 2>&1; then
+            curl -fsSL -o "$RUNNER_TEMP/uv.tgz" https://github.com/astral-sh/uv/releases/download/0.13.4/uv-x86_64-unknown-linux-gnu.tar.gz
+            echo "2b428396f12572d4429cf210ca234dd599a33b3af0958a4d5ed569d63e3f344f  $RUNNER_TEMP/uv.tgz" | sha256sum -c -
+            tar -xzf "$RUNNER_TEMP/uv.tgz" -C "$RUNNER_TEMP" uv-x86_64-unknown-linux-gnu/uv
+            install -m 0755 "$RUNNER_TEMP/uv-x86_64-unknown-linux-gnu/uv" "$RUNNER_TEMP/uv"
+            echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+            export PATH="$RUNNER_TEMP:$PATH"
+          fi
+          uv --version
+          sudo apt-get update -q && sudo apt-get install -y -q bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          /usr/bin/bwrap --unshare-all --share-net --die-with-parent --new-session --cap-drop ALL --ro-bind / / --proc /proc --dev /dev --tmpfs /tmp /bin/true
+      - name: Run pytest suite (no private token required)
+        run: uv run --locked --extra dev pytest -q
   fitness:
-    runs-on: [self-hosted, linux, x64, annapurna]
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       HAS_RIG_TOKEN: ${{ secrets.RIG_READ_TOKEN != '' }}
@@ -35,10 +58,6 @@ jobs:
           token: ${{ secrets.RIG_READ_TOKEN }}
           persist-credentials: false
       - name: policy-check prerequisites for I22 (uv, bubblewrap)
-        # policy-check.sh exits 2 (infra, a warning below) without uv or without a working /usr/bin/bwrap.
-        # On the self-hosted Annapurna runner there is no passwordless sudo, and uv + /usr/bin/bwrap are
-        # preinstalled. Reuse existing tools and prove both; only install without sudo (or via sudo -n
-        # when available) if missing, otherwise exit 2 (infra).
         if: env.HAS_RIG_TOKEN == 'true'
         run: |
           if ! command -v uv >/dev/null 2>&1; then
@@ -51,14 +70,9 @@ jobs:
           fi
           uv --version
           if [ ! -x /usr/bin/bwrap ]; then
-            if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
-              sudo apt-get update -q && sudo apt-get install -y -q bubblewrap
-              sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-            else
-              echo "policy-check prereqs: /usr/bin/bwrap missing and no passwordless sudo (infra)" >&2
-              exit 2
-            fi
+            sudo apt-get update -q && sudo apt-get install -y -q bubblewrap
           fi
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           /usr/bin/bwrap --unshare-all --share-net --die-with-parent --new-session --cap-drop ALL --ro-bind / / --proc /proc --dev /dev --tmpfs /tmp /bin/true
       - name: gitleaks
         env:
