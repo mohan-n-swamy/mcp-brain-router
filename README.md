@@ -1,20 +1,25 @@
 # mcp-brain-router
 
+[![Start](https://github.com/mohan-n-swamy/mcp-brain-router/actions/workflows/start.yml/badge.svg)](https://github.com/mohan-n-swamy/mcp-brain-router/actions/workflows/start.yml)
+
 An MCP server for Claude Code and Codex that delegates agentic sub-tasks to external CLI workers, returning structured answers with metadata.
 
-## What It Is
+`mcp-brain-router` is for developers running Claude Code, Antigravity, Grok, or Codex who want one local Model Context Protocol server to route delegated sub-tasks by role (`thinker`, `coder`, `adversary`, `processor`, `writer`, `explorer`, `qa`, `simple`) with automatic failover across installed CLI backends.
 
-`mcp-brain-router` is a local Model Context Protocol server shared by Claude Code, Antigravity, and Grok (a Codex host may still call it). Standard calls state the job as a role (the table below), and each role walks an ordered list of backends fixed in this repo; a call with no role is refused and the refusal lists the roles. Legacy complexity calls remain: `cheap` walks `simple`, `code` walks `worker` (an alias of `coder`), and `adversarial` walks `adversary` (Codex only when the call names a Codex model).
+## Quickstart
 
-## Why It Exists
+```bash
+git clone https://github.com/mohan-n-swamy/mcp-brain-router.git && cd mcp-brain-router && make start
+```
 
-Keep orchestration separate from worker selection. The human chooses Claude, Antigravity, or Grok as orchestrator (a Codex host may still call, but Codex is never a worker); the router owns the worker order, each role best first (2026-11-25, superseding D17's orders; Mohan decides at merge whether they stand; D16 still holds that Antigravity, Grok and Claude are the rig and Codex, Kimi and DeepSeek are out of every role, reachable only by explicit model name). When a model fails, only that model is skipped: the walk goes on to the next entry in order, even when that entry is the same provider. After a quota or timeout failure the next model of that provider is pinged first (one word, 30 s cap, 45 s for Carbon; the result is cached 300 s per model in `~/.local/state/brain-router-ping.json`). The role table below is the single definition.
+When it works, you see the offline pytest suite pass inside a local `.venv` with no provider CLI, API key, or network call required.
 
-Antigravity is the `agy` CLI, one tools-off turn per call: the router writes a deny-all tool hook into an empty working folder (agy runs shell and file tools unprompted otherwise). Only `gemini-*` ids run there. The id's suffix is the effort (`gemini-4-neon-xhigh`), so `effort` is not applied. Claude workers get the slot level through `--effort`; Grok through `--reasoning-effort`. There is no enable flag: no `agy` binary means a free skip. A test drives the real `agy` in stream-json and checks that its own stream shows the tool call refused by the hook (a no-hook control run shows the same prompt does run a tool); the plain `json` format the router uses carries no tool evidence, so the router cannot see a refusal at call time.
+Prerequisites: Python 3.10+ (with `venv` and `pip`), `make`.
 
-Token cost, measured 2026-11-24 on `gemini-3.8-flash-low` (that model retires 2026-11-30; no router order uses it), one "Reply OK" prompt: with the rig plugin in `~/.gemini/config` every one-shot sends about 25,640 input tokens (three calls in a row: 25,642, 25,635, 25,634; `cache_read_tokens` 0 each time, so agy caches nothing between separate calls; it caches inside one call, where a tool turn read 23,661 cached tokens). Without the plugin it is about 9,300-10,000. The router therefore writes `.agents/plugins.json` with `{"exclude": ["rig", "ponytail"]}` next to the deny hook in its temp working folder (agy skips excluded plugins in every location). Three router calls then cost 10,064, 10,064 and 10,062 input tokens (the first plain-folder figure above is 25,640). The login stays and no shared file is touched. The temp folder must stay outside any git repo, because agy's walk stops at the repo root. A real-agy test asserts under 15,000 when the rig plugin is installed. Tried and not used: a lean HOME (works at about 9,400 but symlinks the whole `~/.gemini` and `~/Library`; superseded), `--agent` (agy lists no custom agents; four layouts tried), `--project default-cli-project` (no change), `--settings` plugin keys, config-dir environment variables and `--disable-slash-commands` (no effect), and `agy plugin disable rig` around a call (it rewrites a file shared by every running session).
-
-A call walks its role's whole order within one deadline (`simple` 120 s, `thinker`, `adversary`, `writer` and `qa` 30 min, the others 15 min; each entry but the last leaves 45 s for the entries after it, and apple-fm and gpt-oss get at most 15 s). A backend with no binary or key is skipped; an error, a timeout or an empty answer falls through to the next. A job queued with `submit` (then read with `status`) has no time limit (Mohan, 2026-12-04, every provider): no role deadline and no per-model cap; a stand-in limit of 24 h is passed only where a CLI needs a number. A timeout is reported as `failure_kind: timeout`, never relabelled `transient_error`. The orders live in `config.ROLES`; a host `config.toml` `[roles]` table is ignored, so a scan of this repo sees every model ID the router uses.
+Next:
+- Preview what the installer would write without changing any files: `.venv/bin/mcp-brain-router-install --dry-run`
+- Run the interactive installer (every API key prompt can be skipped with Enter): `.venv/bin/mcp-brain-router-install`
+- Print the role table from the CLI: `.venv/bin/mcp-brain-router roles`
 
 ## Install
 
@@ -22,6 +27,7 @@ A call walks its role's whole order within one deadline (`simple` 120 s, `thinke
 
 ```bash
 pipx install mcp-brain-router
+mcp-brain-router-install --dry-run   # preview writes without changing any files
 mcp-brain-router-install
 ```
 
@@ -41,62 +47,20 @@ pip install -e .
 mcp-brain-router-install
 ```
 
-The install script will:
-1. Interactively prompt for API keys and detect installed Codex/Grok CLIs.
-2. Store secrets in `~/.config/mcp-brain-router/config.toml` (mode 0600, gitignored).
+The install script (`mcp-brain-router-install --help`) will:
+1. Optionally prompt for API keys (press Enter to skip any key) and detect installed Codex/Grok CLIs.
+2. Store settings in `~/.config/mcp-brain-router/config.toml` (mode 0600, gitignored).
 3. Register the same MCP in installed Claude Code, Codex, and Grok clients with distinct caller identity.
    ```
    claude mcp add brain-router -e BRAIN_ROUTER_CALLER=claude -- python -m mcp_brain_router.server
    ```
-4. Run smoke tests (one cheap call, one code call, codex if enabled).
+4. Run smoke tests for any backend you enabled.
 
-Re-running the script updates keys idempotently without duplicating the registration.
+Re-running the script updates keys idempotently without duplicating the registration. Pass `--dry-run` to print what it would write and where without touching any files.
 
-## Usage from Claude Code
+## Roles
 
-```python
-from mcp import delegate
-
-# Trivial task: brainstorm 10 ideas
-answer = delegate(
-    complexity="cheap",
-    prompt="Brainstorm 10 naming ideas for a CLI tool that routes tasks to cheaper LLMs."
-)
-print(answer)
-# Returns:
-# {
-#   "answer": "1. TaskRouter\n2. TierDispatch\n...",
-#   "backend": "apple-fm",
-#   "model": "apple-fm",
-#   "complexity": "cheap",
-#   "tokens_in": 120,
-#   "tokens_out": 340,
-#   "est_cost": 0.0024,
-#   "source": "external-untrusted"
-# }
-
-# Code review: walks the worker role
-code_snippet = "def merge(a, b): return sorted(a + b)"
-answer = delegate(
-    complexity="code",
-    prompt=f"Review this merge function for correctness and efficiency:\n{code_snippet}"
-)
-
-# Adversarial: ask Codex to find the worst flaw in your design
-answer = delegate(
-    complexity="adversarial",
-    prompt="I'm caching user sessions in memory for 24 hours. What's the single worst thing that can happen?"
-)
-```
-
-### Role-based routing
-
-The role path owns the standard order; callers must not recreate it with repeated `complexity=` calls:
-
-```python
-delegate(role="worker", orchestrator="claude", mode="agentic", cwd="/abs/repo", prompt="Implement this isolated task")
-delegate(role="adversary", orchestrator="codex", mode="agentic", cwd="/abs/repo", prompt="Refute this design")
-```
+Standard calls state the job as a role, and each role walks an ordered list of backends fixed in this repo; a call with no role is refused and the refusal lists the roles.
 
 Roles (generated from `config.ROLES`; edit the table, then re-render this block):
 
@@ -112,17 +76,70 @@ Roles (generated from `config.ROLES`; edit the table, then re-render this block)
 - worker: alias of processor.
 <!-- roles:end -->
 
-`orchestrator` is never
-router-selected. Role calls require an absolute `cwd`. Claude candidates run
-through `cc-brain claude` if `cc-brain` is installed, else plain `claude`, in
-`cwd` with the tools the call asks for (with `tools=none`, in an empty temp folder).
-The adversary role skips the
-orchestrator's own provider; the other roles walk their order, own provider
-included.
+`orchestrator` is never router-selected. Role calls require an absolute `cwd`. Claude candidates run through `cc-brain claude` if `cc-brain` is installed, else plain `claude`, in `cwd` with the tools the call asks for (with `tools=none`, in an empty temp folder). The adversary role skips the orchestrator's own provider; the other roles walk their order, own provider included.
 
-Legacy `delegate(complexity=..., prompt=...)` remains: `cheap` walks `simple`,
-`code` walks `worker`, `adversarial` is Codex alone (for class `restricted`, it
-walks `adversary`).
+Legacy `delegate(complexity=..., prompt=...)` remains: `cheap` walks `simple`, `code` walks `worker`, `adversarial` is Codex alone (for class `restricted`, it walks `adversary`).
+
+For the full rationale, decision history, token-cost measurements, and rejected approaches, see [docs/INTERNALS.md](docs/INTERNALS.md).
+
+## Usage
+
+### MCP tools (from Claude Code, Antigravity, Grok, or Codex)
+
+Once registered as the `brain-router` MCP server, the server exposes five tools (`mcp_brain_router/server.py`):
+
+- `roles()` — returns every role's job, trigger, deadline, and ordered backend list.
+- `delegate(prompt, role=..., cwd=..., orchestrator=..., tools=..., effort=..., model=..., mode=..., complexity=..., class=...)` — runs the role walk synchronously and returns structured JSON (`answer`, `backend`, `model`, `tokens_in`, `tokens_out`, `est_cost`, `source`, `tools`).
+- `submit(prompt, role=..., cwd=..., ...)` — queues the same call in the background and returns `{job_id, status}` immediately (no MCP client timeout cap).
+- `status(job_id)` — returns `{status: queued|running|done|error|unknown, elapsed_ms, ...}` and the final `delegate` result when `done`.
+- `decide(state, questions, model="jev-1.13.0")` — asks typed decision questions (`choice`, `score`, `noul`) about supplied state.
+
+Example MCP tool calls:
+
+```json
+{
+  "tool": "delegate",
+  "arguments": {
+    "role": "coder",
+    "orchestrator": "claude",
+    "cwd": "/abs/repo",
+    "prompt": "Implement this isolated task"
+  }
+}
+```
+
+```json
+{
+  "tool": "delegate",
+  "arguments": {
+    "role": "adversary",
+    "orchestrator": "claude",
+    "cwd": "/abs/repo",
+    "prompt": "Refute this design"
+  }
+}
+```
+
+```json
+{
+  "tool": "delegate",
+  "arguments": {
+    "complexity": "cheap",
+    "prompt": "Health check. Reply exactly PONG."
+  }
+}
+```
+
+### CLI (for scripts and scheduled jobs)
+
+The same role walk runs directly from the shell via `mcp-brain-router`:
+
+```bash
+mcp-brain-router roles
+mcp-brain-router delegate --role simple --prompt "Summarize these notes" --tools none
+mcp-brain-router submit --role coder --cwd /abs/repo --prompt "Fix failing unit test"
+mcp-brain-router status <job_id> --wait
+```
 
 ## Tier Map
 
@@ -251,6 +268,7 @@ mcp-brain-router-install  # Re-runs setup, updates config, skips Claude Code re-
 
 **Validating the repo:**
 ```bash
+make start
 uv run --extra dev pytest -q
 bash scripts/policy-check.sh   # I22; exit 2 until a root-owned /usr/bin/bwrap exists
 ```
@@ -262,8 +280,8 @@ ln -s ../../scripts/pre-commit "$(git rev-parse --git-common-dir)/hooks/pre-comm
 ```
 
 **Validating the installed MCP path:**
-```python
-delegate(complexity="code", prompt="Health check. Reply exactly PONG.")
+```bash
+mcp-brain-router delegate --role simple --prompt "Health check. Reply exactly PONG." --tools none
 ```
 
 ## Compliance
@@ -293,7 +311,7 @@ pip install codex-cli
 The tool routes DeepSeek through your local headroom proxy when configured. If that proxy is down, the call returns an error; clear `headroom_base_url` or restart the proxy to use the backend again.
 
 **"TypeError: delegate() got unexpected keyword"**
-Check your function call signature against the Usage section above. The tool accepts `complexity` (required), `prompt` (required), and `model` (optional override).
+Check your tool call arguments against the Usage section above (`delegate` accepts `prompt`, `role`, `cwd`, `orchestrator`, `tools`, `effort`, `model`, `mode`, `complexity`, and `class`).
 
 ## License
 
