@@ -197,6 +197,7 @@ def _log_delegation(response: dict[str, Any], prompt_len: int, spool_id: str | N
             "spool_id": spool_id,  # JEV-SHADOW: row id in the decide spool; the text lives only there
             "route_reason": response.get("reason"),  # ROUTER: why this backend (deck pick or fallback)
             "decision_id": response.get("decision_id"),  # MSEE-293: link to brain-router-decisions.jsonl
+            "decision_ids": response.get("decision_ids") or ([response["decision_id"]] if response.get("decision_id") else []),  # H3: preserve all fired decision IDs
         }
         _DELEGATION_LOG.parent.mkdir(parents=True, exist_ok=True)
         with _DELEGATION_LOG.open("a", encoding="utf-8") as fh:
@@ -525,7 +526,17 @@ async def _delegate_role_impl(
     quota_note: str | None = None  # set once, below, when quota changed the order
     lang_warning: dict[str, Any] | None = None
     routing_decision_id: str | None = None
+    routing_decision_ids: list[str] = []
     verification_level: str | None = None
+
+    def _record_decision_id(did: str | None) -> None:
+        nonlocal routing_decision_id
+        if not did:
+            return
+        if did not in routing_decision_ids:
+            routing_decision_ids.append(did)
+        if routing_decision_id is None:
+            routing_decision_id = did
 
     def complete(response: dict[str, Any]) -> dict[str, Any]:
         if quota_note:
@@ -534,6 +545,8 @@ async def _delegate_role_impl(
             response.setdefault("lang_policy_warning", lang_warning)
         if routing_decision_id is not None:
             response.setdefault("decision_id", routing_decision_id)
+        if routing_decision_ids:
+            response.setdefault("decision_ids", list(routing_decision_ids))
         if verification_level is not None:
             response.setdefault("verification_level", verification_level)
         response.setdefault("caller", caller)
@@ -604,7 +617,7 @@ async def _delegate_role_impl(
             try:
                 lang_warning = lang_policy.advisory_lang_check(prompt, cwd, caller_fn=_read_caller)
                 if lang_warning is not None:
-                    routing_decision_id = lang_warning["decision_id"]
+                    _record_decision_id(lang_warning["decision_id"])
             except Exception as exc:  # noqa: BLE001 — advisory check must never break delegate()
                 logger.warning(f"advisory lang_policy check failed (non-fatal): {exc}")
 
@@ -618,7 +631,7 @@ async def _delegate_role_impl(
                 ob_search_fn=ob_search_fn,
                 caller_fn=_read_caller,
             )
-            routing_decision_id = reuse_res["decision_id"]
+            _record_decision_id(reuse_res["decision_id"])
             if reuse_res["reuse_hit"]:
                 cached = reuse_res["cached_result"] or {}
                 return complete(
@@ -637,7 +650,8 @@ async def _delegate_role_impl(
                         "retried": [],
                         "failures": [],
                         "exhausted": False,
-                        "source": reuse_res["source"] or "reuse-cache",
+                        "source": "external-untrusted",
+                        "cache_source": reuse_res["source"] or "reuse-cache",
                     }
                 )
 

@@ -341,6 +341,7 @@ def put_cached(
     tools_mode: str,
     result: dict[str, Any],
     source: str,
+    task_summary: str = "",
     ttl_s: int | None = None,
     created_utc: str | None = None,
 ) -> bool:
@@ -351,7 +352,7 @@ def put_cached(
     eff_ttl = default_ttl_for_role(role) if ttl_s is None else ttl_s
     if isinstance(eff_ttl, bool) or not isinstance(eff_ttl, int) or eff_ttl <= 0:
         return False
-    one_way, _ = has_one_way_signal(prompt)
+    one_way, _ = has_one_way_signal(f"{task_summary} {prompt}")
     if one_way:
         return False
     if _scan_value_for_injection(result) is not None:

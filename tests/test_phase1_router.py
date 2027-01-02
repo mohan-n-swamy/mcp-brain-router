@@ -739,7 +739,110 @@ async def test_delegate_advisory_lang_policy_warning_and_reuse_chain_link(monkey
         )
         assert r2["reuse_hit"] is True
         assert r2["answer"] == "hello cached"
+        assert r2["source"] == "external-untrusted"
+        assert r2["cache_source"].startswith("delegate:")
         assert call_count == 1  # skipped backend entirely!
 
     delegations = _read_jsonl(server._DELEGATION_LOG)
     assert any(d.get("decision_id") == w_out["decision_id"] for d in delegations)
+
+
+async def test_delegate_cache_hit_source_and_dual_decision_ids(monkeypatch):
+    """H2: cache hits keep source=external-untrusted + cache_source; H3: preserve both decision IDs."""
+    monkeypatch.setattr(backends, "_AGY_BIN", "/bin/sh")
+
+    def fake_agy(*_a, **_k):
+        return {"content": "cached answer", "usage": None}
+
+    with (
+        patch.object(server, "_load_config", return_value=_cfg()),
+        patch.object(backends, "call_fm", side_effect=backends.BackendError("down", backend="apple-fm", failure_kind="unreachable")),
+        patch.object(backends, "call_antigravity", side_effect=fake_agy),
+        patch.object(backends, "call_anthropic_agentic", return_value={"content": "ok", "usage": None}),
+    ):
+        # H2: cache hit from delegate provenance stays labeled external-untrusted
+        first = await server._delegate_role_impl(
+            "simple", "explain the retry policy", "claude", cwd="/tmp", use_cache=True
+        )
+        assert first["source"] == "external-untrusted"
+        hit = await server._delegate_role_impl(
+            "simple", "explain the retry policy", "claude", cwd="/tmp", use_cache=True
+        )
+        assert hit["reuse_hit"] is True
+        assert hit["source"] == "external-untrusted"
+        assert hit["cache_source"] == f"delegate:{first['decision_id']}"
+
+        # H3: advisory lang check + reuse cache both fire -> neither decision_id is lost
+        both = await server._delegate_role_impl(
+            "coder",
+            "update ~/.local/bin/my-guard.py to record timing",
+            "claude",
+            cwd="/tmp",
+            use_cache=True,
+        )
+        assert "lang_policy_warning" in both
+        lang_did = both["lang_policy_warning"]["decision_id"]
+        assert both["decision_id"] == lang_did
+        assert len(both["decision_ids"]) == 2
+        assert lang_did in both["decision_ids"]
+
+    decisions = _decisions()
+    reuse_dids = [d["decision_id"] for d in decisions if d["tool"] == "reuse_check"]
+    assert both["decision_ids"][1] in reuse_dids
+    delegations = _read_jsonl(server._DELEGATION_LOG)
+    matching = [d for d in delegations if d.get("decision_id") == lang_did]
+    assert matching
+    assert matching[0]["decision_ids"] == both["decision_ids"]
+
+
+def test_decision_id_exists_bounded_tail_scan():
+    """M1: reverse tail scan finds recent & chunk-boundary IDs without scanning past max_scan_bytes."""
+    old_id = "dec-old-beyond-bound"
+    boundary_id = "dec-chunk-boundary"
+    recent_id = "dec-recent-tail"
+
+    _seed_decision(old_id)
+    # Pad across multiple 64 KB chunks so boundary_id straddles a chunk boundary.
+    path = lang_policy.decisions_log_path()
+    pad_line = json.dumps({"decision_id": "pad", "payload": "x" * 1000}) + "\n"
+    with path.open("a", encoding="utf-8") as fh:
+        for _ in range(130):
+            fh.write(pad_line)
+        fh.write(json.dumps({"decision_id": boundary_id, "payload": "b" * 70000}) + "\n")
+        for _ in range(10):
+            fh.write(pad_line)
+    _seed_decision(recent_id)
+
+    assert lang_policy.decision_id_exists(recent_id) is True
+    assert lang_policy.decision_id_exists(boundary_id) is True
+    assert lang_policy.decision_id_exists(old_id, max_scan_bytes=64 * 1024) is False
+    assert lang_policy.decision_id_exists(recent_id, max_scan_bytes=64 * 1024) is True
+
+
+def test_put_cached_blocks_one_way_task_summary():
+    """M5: put_cached inspects task_summary + prompt symmetrically with check_reuse."""
+    did = _seed_decision("dec-m5-001")
+    stored = reuse_cache.put_cached(
+        role="simple",
+        prompt="run the queued step now",
+        task_summary="deploy to production cluster",
+        tools_mode="none",
+        result={"answer": "done"},
+        source=f"delegate:{did}",
+    )
+    assert stored is False
+    res = reuse_cache.check_reuse(
+        role="simple",
+        prompt="run the queued step now",
+        task_summary="deploy to production cluster",
+        tools_mode="none",
+    )
+    assert res["reuse_hit"] is False
+    assert "one_way_bypass" in res["reason"]
+    # Clean read (without task_summary) also confirms nothing was written to SQLite
+    clean_res = reuse_cache.check_reuse(
+        role="simple",
+        prompt="run the queued step now",
+        tools_mode="none",
+    )
+    assert clean_res["reuse_hit"] is False

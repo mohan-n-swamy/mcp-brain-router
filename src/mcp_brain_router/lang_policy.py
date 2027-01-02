@@ -30,6 +30,10 @@ BENCH_RUN_ID_ENV = "BRAIN_ROUTER_BENCH_RUN_ID"
 # M3 / §5.2: rotate append-only JSONL logs at 100 MB.
 MAX_LOG_BYTES = 100 * 1024 * 1024
 
+# M1: bound reverse tail scan of decisions.jsonl so cache hits never do an unbounded O(n) scan.
+DECISION_SCAN_MAX_BYTES = 4 * 1024 * 1024
+DECISION_SCAN_CHUNK_BYTES = 64 * 1024
+
 # M1 / §3.1: 64 KB limit on serialized routing tool inputs (excludes delegate prompts).
 MAX_INPUT_BYTES = 64 * 1024
 
@@ -439,26 +443,46 @@ def log_alert(
     return record
 
 
-def decision_id_exists(decision_id: str) -> bool:
-    """Return True if decision_id is present in brain-router-decisions.jsonl."""
+def decision_id_exists(
+    decision_id: str,
+    *,
+    max_scan_bytes: int = DECISION_SCAN_MAX_BYTES,
+) -> bool:
+    """Return True if decision_id is in the bounded tail of brain-router-decisions.jsonl (M1)."""
     if not isinstance(decision_id, str) or not decision_id.strip():
         return False
     target = decision_id.strip()
+    target_bytes = json.dumps(target)[1:-1].encode("utf-8")
     path = decisions_log_path()
-    if not path.is_file():
+    if not path.is_file() or max_scan_bytes <= 0:
         return False
     try:
-        with path.open("r", encoding="utf-8", errors="replace") as fh:
-            for line in fh:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    row = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if isinstance(row, dict) and row.get("decision_id") == target:
-                    return True
+        file_size = path.stat().st_size
+        if file_size == 0:
+            return False
+        with path.open("rb") as fh:
+            pos = file_size
+            bytes_read = 0
+            carry = b""
+            while pos > 0 and bytes_read < max_scan_bytes:
+                read_size = min(DECISION_SCAN_CHUNK_BYTES, pos, max_scan_bytes - bytes_read)
+                pos -= read_size
+                fh.seek(pos)
+                chunk = fh.read(read_size)
+                if not chunk:
+                    break
+                bytes_read += len(chunk)
+                lines = (chunk + carry).split(b"\n")
+                carry = lines.pop(0) if pos > 0 else b""
+                for raw_line in reversed(lines):
+                    if not raw_line or target_bytes not in raw_line:
+                        continue
+                    try:
+                        row = json.loads(raw_line.decode("utf-8", errors="replace"))
+                    except json.JSONDecodeError:
+                        continue
+                    if isinstance(row, dict) and row.get("decision_id") == target:
+                        return True
     except OSError:
         return False
     return False
