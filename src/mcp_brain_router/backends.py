@@ -1588,7 +1588,35 @@ def call_anthropic_agentic(prompt: str, model: str, cwd: Optional[str] = None,
         "--permission-mode",
         "bypassPermissions" if tools == "write" else "dontAsk",
     ]
+    policy_guard_status: Optional[str] = None
     if tools == "write":
+        rig_policy_bin = _guard.find_rig_policy()
+        if rig_policy_bin:
+            try:
+                settings_path = _guard.claude_settings_file(rig_policy_bin)
+            except OSError as exc:
+                if _guard.policy_shim.FAIL_CLOSED:
+                    raise BackendError(
+                        f"failed to write rig-policy guard settings: {type(exc).__name__}",
+                        backend="anthropic-cli",
+                        failure_kind="configuration_error",
+                    ) from exc
+                policy_guard_status = (
+                    f"unavailable (guard settings write failed: {type(exc).__name__}; "
+                    "ran with --safe-mode)"
+                )
+            else:
+                safe_idx = argv.index("--safe-mode")
+                argv[safe_idx:safe_idx + 1] = ["--setting-sources", "", "--settings", settings_path]
+                policy_guard_status = "rig-policy"
+        elif _guard.policy_shim.FAIL_CLOSED:
+            raise BackendError(
+                "rig-policy not found; write workers require policy guard",
+                backend="anthropic-cli",
+                failure_kind="configuration_error",
+            )
+        else:
+            policy_guard_status = "unavailable (rig-policy not found; ran with --safe-mode)"
         # Second layer under the PATH git shim (guard/): deny rules hold under bypassPermissions.
         argv += ["--allowedTools", "Read,Edit,Write,Bash",
                  "--disallowedTools", CLAUDE_DENY_RESET_HARD]
@@ -1625,7 +1653,10 @@ def call_anthropic_agentic(prompt: str, model: str, cwd: Optional[str] = None,
             started=started,
         )
         _content, _usage = _cc_family_output(result.stdout)
-        return {"content": _content, "usage": _usage}
+        out: Dict[str, Any] = {"content": _content, "usage": _usage}
+        if policy_guard_status is not None:
+            out["policy_guard"] = policy_guard_status
+        return out
     except subprocess.TimeoutExpired:
         elapsed_ms = round((time.perf_counter() - started) * 1000)
         raise BackendTransientError(
