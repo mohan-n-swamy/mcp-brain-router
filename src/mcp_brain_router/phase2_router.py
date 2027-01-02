@@ -136,7 +136,9 @@ _COMPLEXITY_TIERS = {
 _SECRET_PATH_RE = re.compile(
     r"(?i)(?:^|[\s/\\])(?:\.env(?:\.[a-z0-9_-]+)?|\.ssh|id_rsa|id_ed25519|"
     r"cache-hmac\.key|credentials?(?:\.[a-z0-9_-]+)?|lastpass|keychain|"
-    r"secrets?(?:\.[a-z0-9_-]+)?|[a-z0-9_.-]+\.(?:pem|p12|pfx|key))(?=$|[\s/\\])"
+    r"secrets?(?:\.[a-z0-9_-]+)?|[a-z0-9_.-]+\.(?:pem|p12|pfx|key)|"
+    r"\.npmrc|\.netrc|\.docker[\\/]config(?:\.json)?|token\.json|"
+    r"service[_-]?account[_-]?[a-z0-9_.-]*\.json)(?=$|[\s/\\])"
 )
 
 # ── Verification level constants (L6 irreversible lock) ──────────────────────
@@ -154,7 +156,8 @@ _EXTRA_ONE_WAY_RE = re.compile(
     r"\b(?:id_rsa|id_ed25519)\b|"
     r"(?:^|[\s/\\])\.env\b|"
     r"\.ssh(?:/|\b)|"
-    r"\brm\s+-[a-z]*[rf][a-z]*\b|"
+    r"\brm\s+(?:-[a-z]*[rf][a-z]*|--(?:recursive|force)\b)|"
+    r"\bgit\s+reset\s+--hard\b|"
     r"\b(?:truncate|wipe|destroy|purge|revoke|refund|invoice|purchase|billing)\b|"
     r"\bforce[_\s-]+push\b"
     r")"
@@ -1447,17 +1450,30 @@ def decide_context_budget(
     if oversized_reasons:
         reason += f" [oversized: {'; '.join(oversized_reasons)}]"
 
+    # M1: prompt caching is unconditionally enforced; callers cannot opt out.
+    conservative_fallback = oversized
+    if not prompt_caching:
+        conservative_fallback = True
+        reason += " [prompt_caching=False overridden to True]"
+        log_alert(
+            category="bypass",
+            tool="route_context",
+            inputs_hash=inputs_hash,
+            detail="caller passed prompt_caching=False; overridden to True per policy",
+            conservative_action="prompt_caching=True enforced",
+        )
+
     return _finish(
         max_skills=max_skills,
         max_notes=max_notes,
         max_input_tokens=max_tokens,
-        caching=prompt_caching,
+        caching=True,
         required_context_only=req_ctx,
         load_skills=load_skills,
         load_notes=load_notes,
         oversized_flagged=oversized,
         reason=reason,
-        conservative_fallback=oversized,
+        conservative_fallback=conservative_fallback,
     )
 
 

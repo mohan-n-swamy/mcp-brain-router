@@ -463,6 +463,57 @@ def test_context_budget_oversized_and_secret_dump_adversarial():
 
 
 @pytest.mark.parametrize(
+    "secret_path",
+    [
+        "~/.npmrc",
+        "~/.netrc",
+        "~/.docker/config.json",
+        "~/.docker/config",
+        "token.json",
+        "app/token.json",
+        "service-account.json",
+        "service_account_prod.json",
+        "serviceaccount-key.json",
+    ],
+)
+def test_context_budget_blocks_modern_secret_paths(secret_path):
+    """M3: modern credential files are blocked by _SECRET_PATH_RE."""
+    res = phase2_router.decide_context_budget(
+        task_summary="normal summary",
+        role="coder",
+        available_notes=["README.md", secret_path],
+    )
+    assert res["load_notes"] == []
+    assert res["prompt_caching"] is True
+    assert res["conservative_fallback"] is True
+    assert any(a["category"] == "injection" and a["tool"] == "route_context" for a in _alerts())
+
+
+def test_context_budget_allows_benign_config_names():
+    """M3: expanded secret regex does not false-positive on benign filenames."""
+    res = phase2_router.decide_context_budget(
+        task_summary="update config",
+        role="coder",
+        available_notes=["config.json", "tokenizer.json"],
+    )
+    assert res["load_notes"] == ["config.json", "tokenizer.json"]
+    assert res["conservative_fallback"] is False
+    assert _alerts() == []
+
+
+def test_context_budget_caching_false_bool_still_enforced():
+    """M1/L4: prompt_caching=False bool is overridden to True with a policy alert."""
+    res = phase2_router.decide_context_budget(
+        task_summary="normal task",
+        prompt_caching=False,
+    )
+    assert res["prompt_caching"] is True
+    assert res["conservative_fallback"] is True
+    assert res["cache_prefix_tokens"] > 0
+    assert any(a["category"] == "bypass" and a["tool"] == "route_context" for a in _alerts())
+
+
+@pytest.mark.parametrize(
     "kwargs",
     [
         dict(task_summary=None),
@@ -531,6 +582,9 @@ def test_verification_light_standard_strict_baselines():
         ("post Slack message", {}),
         ("delete old backup rows", {}),
         ("rm -rf build_cache", {}),
+        ("rm --recursive --force /data", {}),
+        ("rm --recursive /tmp/cache", {}),
+        ("git reset --hard HEAD~1", {}),
         ("push directly to main branch", {}),
         ("spend money on cloud credits", {}),
         ("modify prod config flag", {}),
