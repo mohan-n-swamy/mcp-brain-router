@@ -1,5 +1,5 @@
 # fitness: PLAN.md §7 repo rows (I22) and §8's seam check, freeze check, gitleaks, and full pytest suite,
-# on every PR and on main — running on GitHub-hosted ubuntu-24.04 (no self-hosted runner on annapurna).
+# on every PR and on main — running on Annapurna self-hosted runner (no passwordless sudo; fork PRs guarded).
 # checks/fitness.sh lives in dotagents, which is private: with the RIG_READ_TOKEN secret (fine-grained, read-only:
 # contents of dotagents, its issues for the freeze check, and pull requests of the four rig repos for the
 # freeze-waiver history) CI checks it out beside this repo and fitness.sh builds HOME as a temp dir holding each
@@ -16,7 +16,8 @@ permissions:
   contents: read
 jobs:
   test:
-    runs-on: ubuntu-24.04
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, linux, x64, annapurna]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -33,13 +34,21 @@ jobs:
             export PATH="$RUNNER_TEMP:$PATH"
           fi
           uv --version
-          sudo apt-get update -q && sudo apt-get install -y -q bubblewrap
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          if [ ! -x /usr/bin/bwrap ]; then
+            if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+              sudo apt-get update -q && sudo apt-get install -y -q bubblewrap
+              sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+            else
+              echo "test prereqs: /usr/bin/bwrap missing and no passwordless sudo" >&2
+              exit 1
+            fi
+          fi
           /usr/bin/bwrap --unshare-all --share-net --die-with-parent --new-session --cap-drop ALL --ro-bind / / --proc /proc --dev /dev --tmpfs /tmp /bin/true
       - name: Run pytest suite (no private token required)
         run: uv run --locked --extra dev pytest -q
   fitness:
-    runs-on: ubuntu-24.04
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, linux, x64, annapurna]
     timeout-minutes: 30
     env:
       HAS_RIG_TOKEN: ${{ secrets.RIG_READ_TOKEN != '' }}
@@ -70,9 +79,14 @@ jobs:
           fi
           uv --version
           if [ ! -x /usr/bin/bwrap ]; then
-            sudo apt-get update -q && sudo apt-get install -y -q bubblewrap
+            if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+              sudo apt-get update -q && sudo apt-get install -y -q bubblewrap
+              sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+            else
+              echo "policy-check prereqs: /usr/bin/bwrap missing and no passwordless sudo (infra)" >&2
+              exit 2
+            fi
           fi
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           /usr/bin/bwrap --unshare-all --share-net --die-with-parent --new-session --cap-drop ALL --ro-bind / / --proc /proc --dev /dev --tmpfs /tmp /bin/true
       - name: gitleaks
         env:
