@@ -263,7 +263,10 @@ class TestSC6Argv:
         assert os.path.expanduser("~/.local/bin") in path
         assert node_dir in path
 
-    def test_claude_write_worker_is_slim_but_keeps_builtin_tools(self, tmp_path):
+    def test_claude_write_worker_is_slim_but_keeps_builtin_tools(self, tmp_path, monkeypatch):
+        # Isolate from host ~/.local/bin/rig-policy so this tests the no-guard slim fallback
+        # (--safe-mode); test_policy_guard.py covers the rig-policy replacement path.
+        monkeypatch.setattr(backends._guard, "find_rig_policy", lambda: None)
         with patch("mcp_brain_router.backends._run_provider") as mrun:
             mrun.return_value = MagicMock(returncode=0, stdout="ok")
             backends.call_anthropic_agentic("p", "claude-sonnet-5", str(tmp_path), tools="write")
