@@ -44,3 +44,19 @@ def _quota_files_in_tmp(tmp_path, monkeypatch):
     from mcp_brain_router import quota
 
     monkeypatch.setattr(quota, "STATE_DIR", tmp_path / "no-quota-state")
+
+
+@pytest.fixture(autouse=True)
+def _phase1_router_state_in_tmp(tmp_path, monkeypatch):
+    """Isolate MSEE-293 Phase 1 decision/alert logs, reuse DB, HMAC key, and bench tag (H7)."""
+    from mcp_brain_router import lang_policy, reuse_cache
+
+    monkeypatch.setenv("BRAIN_ROUTER_DECISIONS_LOG", str(tmp_path / "decisions.jsonl"))
+    monkeypatch.setenv("BRAIN_ROUTER_ALERTS_LOG", str(tmp_path / "alerts.jsonl"))
+    monkeypatch.setenv("BRAIN_ROUTER_REUSE_DB", str(tmp_path / "reuse-cache.db"))
+    monkeypatch.setenv("BRAIN_ROUTER_HMAC_KEY_FILE", str(tmp_path / "cache-hmac.key"))
+    monkeypatch.setenv("BRAIN_ROUTER_BENCH_RUN_ID", "pytest")
+    monkeypatch.setattr(lang_policy, "DECISIONS_LOG", tmp_path / "decisions.jsonl")
+    monkeypatch.setattr(lang_policy, "ALERTS_LOG", tmp_path / "alerts.jsonl")
+    monkeypatch.setattr(reuse_cache, "REUSE_DB", tmp_path / "reuse-cache.db")
+    monkeypatch.setattr(reuse_cache, "HMAC_KEY_FILE", tmp_path / "cache-hmac.key")

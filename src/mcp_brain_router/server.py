@@ -196,6 +196,7 @@ def _log_delegation(response: dict[str, Any], prompt_len: int, spool_id: str | N
             "bench_run_id": os.getenv("BRAIN_ROUTER_BENCH_RUN_ID") or None,
             "spool_id": spool_id,  # JEV-SHADOW: row id in the decide spool; the text lives only there
             "route_reason": response.get("reason"),  # ROUTER: why this backend (deck pick or fallback)
+            "decision_id": response.get("decision_id"),  # MSEE-293: link to brain-router-decisions.jsonl
         }
         _DELEGATION_LOG.parent.mkdir(parents=True, exist_ok=True)
         with _DELEGATION_LOG.open("a", encoding="utf-8") as fh:
@@ -497,6 +498,10 @@ async def _delegate_role_impl(
     effort: str | None = None,
     data_class: str | None = None,
     tools: str | None = None,
+    *,
+    use_cache: bool = False,
+    one_way: bool = False,
+    ob_search_fn: Any = None,
 ) -> dict[str, Any]:
     """Resolve and execute a role, walking its whole order (lean-rig §6).
 
@@ -518,10 +523,19 @@ async def _delegate_role_impl(
     caller = _read_caller()
 
     quota_note: str | None = None  # set once, below, when quota changed the order
+    lang_warning: dict[str, Any] | None = None
+    routing_decision_id: str | None = None
+    verification_level: str | None = None
 
     def complete(response: dict[str, Any]) -> dict[str, Any]:
         if quota_note:
             response.setdefault("quota_note", quota_note)
+        if lang_warning is not None:
+            response.setdefault("lang_policy_warning", lang_warning)
+        if routing_decision_id is not None:
+            response.setdefault("decision_id", routing_decision_id)
+        if verification_level is not None:
+            response.setdefault("verification_level", verification_level)
         response.setdefault("caller", caller)
         response.setdefault("elapsed_ms", round((time.perf_counter() - started) * 1000))
         _log_delegation(response, len(prompt))
@@ -579,6 +593,53 @@ async def _delegate_role_impl(
                 "its fixed launch dir, not your repo. Pass your absolute working "
                 "directory so the worker writes files where you expect."
             )
+
+        # MSEE-293 Phase 1 chain-link (after role resolution, before dispatch; advisory in P1).
+        from . import lang_policy, reuse_cache
+
+        is_one_way, _one_way_reasons = lang_policy.has_one_way_signal(prompt, one_way=one_way)
+        if is_one_way:
+            verification_level = "strict"
+        if resolved_tools == "write":
+            try:
+                lang_warning = lang_policy.advisory_lang_check(prompt, cwd, caller_fn=_read_caller)
+                if lang_warning is not None:
+                    routing_decision_id = lang_warning["decision_id"]
+            except Exception as exc:  # noqa: BLE001 — advisory check must never break delegate()
+                logger.warning(f"advisory lang_policy check failed (non-fatal): {exc}")
+
+        enable_cache = use_cache or os.getenv("BRAIN_ROUTER_REUSE_CACHE") == "1"
+        if enable_cache:
+            reuse_res = reuse_cache.check_reuse(
+                role=role_enum.value,
+                prompt=prompt,
+                tools_mode=resolved_tools,
+                one_way=one_way,
+                ob_search_fn=ob_search_fn,
+                caller_fn=_read_caller,
+            )
+            routing_decision_id = reuse_res["decision_id"]
+            if reuse_res["reuse_hit"]:
+                cached = reuse_res["cached_result"] or {}
+                return complete(
+                    {
+                        "answer": cached.get("answer", json.dumps(cached)),
+                        "backend": "reuse-cache",
+                        "model": "reuse-cache",
+                        "role": role_enum.value,
+                        "class": call_class,
+                        "mode": resolved_mode,
+                        "tools": "none",
+                        "execute_natively": False,
+                        "reuse_hit": True,
+                        "reuse_age_s": reuse_res["age_s"],
+                        "tried": [],
+                        "retried": [],
+                        "failures": [],
+                        "exhausted": False,
+                        "source": reuse_res["source"] or "reuse-cache",
+                    }
+                )
 
         # Every failure kind (quota, timeout, error, empty) skips that MODEL only: Fable
         # then Opus both sit in thinker, so a failed Fable must still reach Opus. After
@@ -856,6 +917,19 @@ async def _delegate_role_impl(
                     # The CLI reports its own dollar cost: a DIRECT measurement,
                     # so these cards need no tokens-x-price step and no stand-in.
                     response["cost_usd"] = result.usage["cost_usd"]
+            if (
+                enable_cache
+                and not is_one_way
+                and routing_decision_id is not None
+                and reuse_cache.default_ttl_for_role(role_enum.value) > 0
+            ):
+                reuse_cache.put_cached(
+                    role=role_enum.value,
+                    prompt=prompt,
+                    tools_mode=resolved_tools,
+                    result={"answer": result.content, "model": result.model, "backend": result.backend},
+                    source=f"delegate:{routing_decision_id}",
+                )
             return complete(response)
     except (ValueError, ConfigError) as e:
         return complete(
@@ -1201,6 +1275,86 @@ def create_server():
             reported as error (failure_kind 'orphaned')."""
             from . import jobs
             return jobs.status(job_id)
+
+        @server.tool()
+        async def route_code(
+            task_summary: str,
+            workload_type: str,
+            call_frequency: dict[str, Any],
+            needs_http_tls: bool,
+            needs_postgres: bool,
+            needs_python_only_libs: bool,
+            safety_critical: bool,
+            target_path: str,
+            caller: str | None = None,
+        ) -> dict[str, Any]:
+            """Deterministic coding-language policy router (MSEE-293 Phase 1).
+
+            Returns approved_language, fallback_language, disallowed_languages, rationale,
+            threshold_rule, and decision_id. Never uses an LLM. Real caller identity is
+            read from BRAIN_ROUTER_CALLER; tool-supplied caller is logged as claimed_caller only.
+            """
+            from . import lang_policy
+
+            return lang_policy.route_code(
+                task_summary=task_summary,
+                workload_type=workload_type,
+                call_frequency=call_frequency,
+                needs_http_tls=needs_http_tls,
+                needs_postgres=needs_postgres,
+                needs_python_only_libs=needs_python_only_libs,
+                safety_critical=safety_critical,
+                target_path=target_path,
+                caller=caller,
+                caller_fn=_read_caller,
+            )
+
+        @server.tool()
+        async def route_task(
+            task_summary: str,
+            task_type: str,
+            structured_input: bool,
+            deterministic_acceptable: bool | None = None,
+            target_path: str | None = None,
+            caller: str | None = None,
+            check_reuse: bool = False,
+            role: str | None = None,
+            prompt: str | None = None,
+            tools_mode: str = "none",
+            one_way: bool = False,
+            modifies_prod: bool = False,
+            sends_message: bool = False,
+            deletes_data: bool = False,
+            spends_money: bool = False,
+            max_age_s: int | None = None,
+        ) -> dict[str, Any]:
+            """Deterministic LLM-or-not task router with optional reuse cache check (MSEE-293 Phase 1).
+
+            Decides whether a task can run on a deterministic tool (rg, vaultscan, jq, sqlite3,
+            health script) or requires an LLM. Optionally checks the HMAC-authenticated SQLite
+            TTL reuse cache (bypassed on one-way actions). Never compiles task_summary as regex.
+            """
+            from . import route_task as rt
+
+            return rt.route_task(
+                task_summary=task_summary,
+                task_type=task_type,
+                structured_input=structured_input,
+                deterministic_acceptable=deterministic_acceptable,
+                target_path=target_path,
+                caller=caller,
+                caller_fn=_read_caller,
+                check_reuse=check_reuse,
+                role=role,
+                prompt=prompt,
+                tools_mode=tools_mode,
+                one_way=one_way,
+                modifies_prod=modifies_prod,
+                sends_message=sends_message,
+                deletes_data=deletes_data,
+                spends_money=spends_money,
+                max_age_s=max_age_s,
+            )
     else:
         server = Server("mcp-brain-router")
 
@@ -1338,6 +1492,136 @@ def create_server():
                         },
                     },
                     "required": ["prompt"],
+                },
+            )
+        )
+
+        @server.call_tool()
+        async def route_code_tool(
+            task_summary: str,
+            workload_type: str,
+            call_frequency: dict[str, Any],
+            needs_http_tls: bool,
+            needs_postgres: bool,
+            needs_python_only_libs: bool,
+            safety_critical: bool,
+            target_path: str,
+            caller: str | None = None,
+        ):
+            from . import lang_policy
+
+            res = lang_policy.route_code(
+                task_summary=task_summary,
+                workload_type=workload_type,
+                call_frequency=call_frequency,
+                needs_http_tls=needs_http_tls,
+                needs_postgres=needs_postgres,
+                needs_python_only_libs=needs_python_only_libs,
+                safety_critical=safety_critical,
+                target_path=target_path,
+                caller=caller,
+                caller_fn=_read_caller,
+            )
+            return [TextContent(type="text", text=json.dumps(res, indent=2))]
+
+        server.register_tool(
+            Tool(
+                name="route_code",
+                description="Deterministic coding-language policy router (MSEE-293 Phase 1).",
+                inputSchema={
+                    "type": "object",
+                    "properties": {
+                        "task_summary": {"type": "string"},
+                        "workload_type": {"type": "string"},
+                        "call_frequency": {"type": "object"},
+                        "needs_http_tls": {"type": "boolean"},
+                        "needs_postgres": {"type": "boolean"},
+                        "needs_python_only_libs": {"type": "boolean"},
+                        "safety_critical": {"type": "boolean"},
+                        "target_path": {"type": "string"},
+                        "caller": {"type": "string"},
+                    },
+                    "required": [
+                        "task_summary",
+                        "workload_type",
+                        "call_frequency",
+                        "needs_http_tls",
+                        "needs_postgres",
+                        "needs_python_only_libs",
+                        "safety_critical",
+                        "target_path",
+                    ],
+                },
+            )
+        )
+
+        @server.call_tool()
+        async def route_task_tool(
+            task_summary: str,
+            task_type: str,
+            structured_input: bool,
+            deterministic_acceptable: bool | None = None,
+            target_path: str | None = None,
+            caller: str | None = None,
+            check_reuse: bool = False,
+            role: str | None = None,
+            prompt: str | None = None,
+            tools_mode: str = "none",
+            one_way: bool = False,
+            modifies_prod: bool = False,
+            sends_message: bool = False,
+            deletes_data: bool = False,
+            spends_money: bool = False,
+            max_age_s: int | None = None,
+        ):
+            from . import route_task as rt
+
+            res = rt.route_task(
+                task_summary=task_summary,
+                task_type=task_type,
+                structured_input=structured_input,
+                deterministic_acceptable=deterministic_acceptable,
+                target_path=target_path,
+                caller=caller,
+                caller_fn=_read_caller,
+                check_reuse=check_reuse,
+                role=role,
+                prompt=prompt,
+                tools_mode=tools_mode,
+                one_way=one_way,
+                modifies_prod=modifies_prod,
+                sends_message=sends_message,
+                deletes_data=deletes_data,
+                spends_money=spends_money,
+                max_age_s=max_age_s,
+            )
+            return [TextContent(type="text", text=json.dumps(res, indent=2))]
+
+        server.register_tool(
+            Tool(
+                name="route_task",
+                description="Deterministic LLM-or-not task router with optional reuse check (MSEE-293 Phase 1).",
+                inputSchema={
+                    "type": "object",
+                    "properties": {
+                        "task_summary": {"type": "string"},
+                        "task_type": {"type": "string"},
+                        "structured_input": {"type": "boolean"},
+                        "deterministic_acceptable": {"type": "boolean"},
+                        "target_path": {"type": "string"},
+                        "caller": {"type": "string"},
+                        "check_reuse": {"type": "boolean"},
+                        "role": {"type": "string"},
+                        "prompt": {"type": "string"},
+                        "tools_mode": {"type": "string"},
+                        "one_way": {"type": "boolean"},
+                        "modifies_prod": {"type": "boolean"},
+                        "sends_message": {"type": "boolean"},
+                        "deletes_data": {"type": "boolean"},
+                        "spends_money": {"type": "boolean"},
+                        "max_age_s": {"type": "integer"},
+                    },
+                    "required": ["task_summary", "task_type", "structured_input"],
                 },
             )
         )
