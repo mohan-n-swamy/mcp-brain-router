@@ -609,6 +609,8 @@ def _conservative_code_result(
         "decision_id": decision_id,
         "approved_language": "Rust",
         "fallback_language": None,
+        "requires_rust_twin": False,
+        "rollover_on_failure": None,
         "disallowed_languages": ["Python", "TypeScript_Bun", "JavaScript", "Shell", "Blood"],
         "rationale": rationale,
         "threshold_rule": threshold_rule,
@@ -859,10 +861,21 @@ def route_code(
         rationale = f"§2.1.1 conservative default for workload_type={workload_type}, hot_path={is_hot}: Rust"
         rule = "conservative_default"
 
+    # Mohan's Blood + Rust-twin mandate: every Blood approval pairs with a Rust twin
+    # and rolls over to Rust on failure. Non-Blood approvals carry explicit False/None.
+    requires_rust_twin = approved == "Blood"
+    if requires_rust_twin:
+        fallback = "Rust"
+        rollover_on_failure: str | None = "Rust"
+    else:
+        rollover_on_failure = None
+
     result: dict[str, Any] = {
         "decision_id": decision_id,
         "approved_language": approved,
         "fallback_language": fallback,
+        "requires_rust_twin": requires_rust_twin,
+        "rollover_on_failure": rollover_on_failure,
         "disallowed_languages": disallowed,
         "rationale": rationale,
         "threshold_rule": rule,

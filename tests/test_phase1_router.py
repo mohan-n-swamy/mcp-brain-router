@@ -96,7 +96,50 @@ def test_route_code_timer_15min_and_compiled_classes(wtype):
     res = lang_policy.route_code(**_valid_code_kwargs(workload_type=wtype, call_frequency={"interval_min": 15}))
     assert res["approved_language"] == "Blood"
     assert res["fallback_language"] == "Rust"
+    assert res["requires_rust_twin"] is True
+    assert res["rollover_on_failure"] == "Rust"
     assert "Python" in res["disallowed_languages"]
+
+
+def test_route_code_blood_rust_twin_mandate(tmp_path):
+    """Blood approvals enforce Rust twin + Rust rollover; non-Blood approvals set False/None."""
+    blood_cases = [
+        _valid_code_kwargs(workload_type=w, call_frequency={"interval_min": 15})
+        for w in ("timer", "heartbeat", "scanner", "cli")
+    ]
+    for kwargs in blood_cases:
+        res = lang_policy.route_code(**kwargs)
+        assert res["approved_language"] == "Blood"
+        assert res["fallback_language"] == "Rust"
+        assert res["requires_rust_twin"] is True
+        assert res["rollover_on_failure"] == "Rust"
+
+    pkg_dir = tmp_path / "js-mcp"
+    pkg_dir.mkdir()
+    (pkg_dir / "package.json").write_text(
+        json.dumps({"dependencies": {"@modelcontextprotocol/sdk": "^1.0.0"}}), encoding="utf-8"
+    )
+    non_blood_cases = [
+        _valid_code_kwargs(workload_type="hook", call_frequency={"per_hour": 100}),  # Rust
+        _valid_code_kwargs(workload_type="timer", safety_critical=True),  # Rust
+        _valid_code_kwargs(workload_type="timer", needs_http_tls=True),  # Rust
+        _valid_code_kwargs(workload_type="server", needs_http_tls=True),  # Rust
+        _valid_code_kwargs(workload_type="glue", call_frequency={"interval_min": 60}),  # Python
+        _valid_code_kwargs(workload_type="data_ml", call_frequency={"interval_min": 120}),  # Python
+        _valid_code_kwargs(
+            workload_type="mcp_server",
+            call_frequency={"interval_min": 60},
+            target_path="js-mcp/index.ts",
+            base_dir=tmp_path,
+        ),  # TypeScript_Bun
+        _valid_code_kwargs(workload_type="invalid_type"),  # conservative Rust fallback
+        _valid_code_kwargs(task_summary="x" * (lang_policy.MAX_INPUT_BYTES + 10)),  # oversized fallback
+    ]
+    for kwargs in non_blood_cases:
+        res = lang_policy.route_code(**kwargs)
+        assert res["approved_language"] != "Blood"
+        assert res["requires_rust_twin"] is False
+        assert res["rollover_on_failure"] is None
 
 
 def test_route_code_per_hour_threshold_boundary():

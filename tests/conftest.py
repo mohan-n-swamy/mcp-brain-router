@@ -55,6 +55,7 @@ def _phase1_router_state_in_tmp(tmp_path, monkeypatch):
     monkeypatch.setenv("BRAIN_ROUTER_ALERTS_LOG", str(tmp_path / "alerts.jsonl"))
     monkeypatch.setenv("BRAIN_ROUTER_REUSE_DB", str(tmp_path / "reuse-cache.db"))
     monkeypatch.setenv("BRAIN_ROUTER_HMAC_KEY_FILE", str(tmp_path / "cache-hmac.key"))
+    monkeypatch.setenv("BRAIN_ROUTER_HEADROOM_FILE", str(tmp_path / "no-headroom.json"))
     monkeypatch.setenv("BRAIN_ROUTER_BENCH_RUN_ID", "pytest")
     monkeypatch.setattr(lang_policy, "DECISIONS_LOG", tmp_path / "decisions.jsonl")
     monkeypatch.setattr(lang_policy, "ALERTS_LOG", tmp_path / "alerts.jsonl")
