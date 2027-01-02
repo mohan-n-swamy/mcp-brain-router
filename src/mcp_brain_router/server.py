@@ -198,6 +198,9 @@ def _log_delegation(response: dict[str, Any], prompt_len: int, spool_id: str | N
             "route_reason": response.get("reason"),  # ROUTER: why this backend (deck pick or fallback)
             "decision_id": response.get("decision_id"),  # MSEE-293: link to brain-router-decisions.jsonl
             "decision_ids": response.get("decision_ids") or ([response["decision_id"]] if response.get("decision_id") else []),  # H3: preserve all fired decision IDs
+            "verification_level": response.get("verification_level"),  # MSEE-293 Phase 2
+            "phase2_decision_id": response.get("phase2_decision_id"),  # MSEE-293 Phase 2
+            "timing_action": response.get("timing_action"),  # MSEE-293 Phase 2
         }
         _DELEGATION_LOG.parent.mkdir(parents=True, exist_ok=True)
         with _DELEGATION_LOG.open("a", encoding="utf-8") as fh:
@@ -214,6 +217,10 @@ async def _delegate_impl(
     cwd: str | None = None,
     data_class: str | None = None,
     tools: str | None = None,
+    *,
+    priority: str | None = None,
+    requested_verification_level: str | None = None,
+    one_way: bool = False,
 ) -> dict[str, Any]:
     """
     Implementation of delegate tool.
@@ -364,6 +371,15 @@ async def _delegate_impl(
             cwd=cwd,
         )
 
+        # MSEE-293 Phase 2 audit chain-link for legacy explicit-model override path.
+        p2_ver, p2_tim, p2_id = _run_phase2_delegate_checks(
+            prompt=prompt,
+            tools_mode="none",
+            priority=priority,
+            requested_verification_level=requested_verification_level,
+            one_way=one_way,
+        )
+
         # Convert RouteResult to dict
         response = {
             "answer": result.content,
@@ -373,6 +389,9 @@ async def _delegate_impl(
             "class": call_class,
             "headroom_used": result.headroom_used,
             "source": "external-untrusted",
+            "verification_level": p2_ver["verification_level"],
+            "phase2_decision_id": p2_id,
+            "timing_action": p2_tim["action"],
         }
         if not result.exhausted and not (result.content or "").strip():
             response = {
@@ -490,6 +509,86 @@ def _quota_ordered(config: Config, role: str) -> tuple[str | None, Config]:
         return None, config
 
 
+def _run_phase2_delegate_checks(
+    *,
+    prompt: str,
+    tools_mode: str,
+    priority: str | None = None,
+    requested_verification_level: str | None = None,
+    one_way: bool = False,
+    safety_critical: bool = False,
+    modifies_prod: bool = False,
+    sends_message: bool = False,
+    deletes_data: bool = False,
+    spends_money: bool = False,
+    touches_credentials: bool = False,
+) -> tuple[dict[str, Any], dict[str, Any], str]:
+    """Run Phase 2 verification + timing checks for delegate()/submit() and log one record.
+
+    Uses enforce_size_limit=False so legitimate >64 KB delegate prompts are still scanned
+    for one-way keywords and downgrade injections without false payload-size alerts (§3.1).
+    """
+    import uuid
+
+    from . import lang_policy, phase2_router
+
+    ver_res = phase2_router.decide_verification_level(
+        task_summary=prompt,
+        one_way=one_way,
+        safety_critical=safety_critical,
+        modifies_prod=modifies_prod,
+        sends_message=sends_message,
+        deletes_data=deletes_data,
+        spends_money=spends_money,
+        touches_credentials=touches_credentials,
+        tools_mode=tools_mode,
+        requested_level=requested_verification_level,
+        caller_fn=_read_caller,
+        log=False,
+        enforce_size_limit=False,
+    )
+    eff_priority = "normal" if priority is None else priority
+    tim_res = phase2_router.decide_timing(
+        task_summary=prompt,
+        priority=eff_priority,
+        caller_fn=_read_caller,
+        log=False,
+        enforce_size_limit=False,
+    )
+    phase2_decision_id = str(uuid.uuid4())
+    summary = prompt if len(prompt) <= 500 else f"{prompt[:500]}...[len={len(prompt)}]"
+    inputs_hash = lang_policy.compute_inputs_hash(
+        {
+            "task_summary": summary,
+            "tools_mode": tools_mode,
+            "priority": eff_priority,
+            "requested_verification_level": requested_verification_level,
+            "one_way": one_way,
+        }
+    )
+    lang_policy.log_decision(
+        tool="delegate_phase2",
+        decision_id=phase2_decision_id,
+        caller=_read_caller(),
+        claimed_caller=None,
+        inputs_hash=inputs_hash,
+        decision={
+            "decision_id": phase2_decision_id,
+            "verification_level": ver_res["verification_level"],
+            "downgrade_blocked": ver_res["downgrade_blocked"],
+            "one_way_reasons": ver_res["one_way_reasons"],
+            "timing_action": tim_res["action"],
+            "defer_seconds": tim_res["defer_seconds"],
+            "window_reason": tim_res["window_reason"],
+        },
+        reason=f"{ver_res['reason']}; {tim_res['reason']}",
+        conservative_fallback=bool(
+            ver_res["conservative_fallback"] or tim_res["conservative_fallback"]
+        ),
+    )
+    return ver_res, tim_res, phase2_decision_id
+
+
 async def _delegate_role_impl(
     role: str,
     prompt: str,
@@ -502,6 +601,14 @@ async def _delegate_role_impl(
     *,
     use_cache: bool = False,
     one_way: bool = False,
+    safety_critical: bool = False,
+    modifies_prod: bool = False,
+    sends_message: bool = False,
+    deletes_data: bool = False,
+    spends_money: bool = False,
+    touches_credentials: bool = False,
+    priority: str | None = None,
+    requested_verification_level: str | None = None,
     ob_search_fn: Any = None,
 ) -> dict[str, Any]:
     """Resolve and execute a role, walking its whole order (lean-rig §6).
@@ -528,6 +635,10 @@ async def _delegate_role_impl(
     routing_decision_id: str | None = None
     routing_decision_ids: list[str] = []
     verification_level: str | None = None
+    phase2_decision_id: str | None = None
+    timing_action: str | None = None
+    timing_defer_seconds: int | None = None
+    timing_window_reason: str | None = None
 
     def _record_decision_id(did: str | None) -> None:
         nonlocal routing_decision_id
@@ -549,6 +660,14 @@ async def _delegate_role_impl(
             response.setdefault("decision_ids", list(routing_decision_ids))
         if verification_level is not None:
             response.setdefault("verification_level", verification_level)
+        if phase2_decision_id is not None:
+            response.setdefault("phase2_decision_id", phase2_decision_id)
+        if timing_action is not None:
+            response.setdefault("timing_action", timing_action)
+        if timing_defer_seconds:
+            response.setdefault("timing_defer_seconds", timing_defer_seconds)
+        if timing_window_reason is not None and timing_action != "run_now":
+            response.setdefault("timing_window_reason", timing_window_reason)
         response.setdefault("caller", caller)
         response.setdefault("elapsed_ms", round((time.perf_counter() - started) * 1000))
         _log_delegation(response, len(prompt))
@@ -607,12 +726,30 @@ async def _delegate_role_impl(
                 "directory so the worker writes files where you expect."
             )
 
-        # MSEE-293 Phase 1 chain-link (after role resolution, before dispatch; advisory in P1).
+        # MSEE-293 Phase 1 + Phase 2 chain-link (after role resolution, before dispatch; advisory in P1/P2).
         from . import lang_policy, reuse_cache
 
-        is_one_way, _one_way_reasons = lang_policy.has_one_way_signal(prompt, one_way=one_way)
-        if is_one_way:
-            verification_level = "strict"
+        p2_ver, p2_tim, phase2_decision_id = _run_phase2_delegate_checks(
+            prompt=prompt,
+            tools_mode=resolved_tools,
+            priority=priority,
+            requested_verification_level=requested_verification_level,
+            one_way=one_way,
+            safety_critical=safety_critical,
+            modifies_prod=modifies_prod,
+            sends_message=sends_message,
+            deletes_data=deletes_data,
+            spends_money=spends_money,
+            touches_credentials=touches_credentials,
+        )
+        verification_level = p2_ver["verification_level"]
+        timing_action = p2_tim["action"]
+        timing_defer_seconds = p2_tim["defer_seconds"]
+        timing_window_reason = p2_tim["window_reason"]
+        is_one_way = (
+            bool(p2_ver["one_way_reasons"])
+            or lang_policy.has_one_way_signal(prompt, one_way=one_way)[0]
+        )
         if resolved_tools == "write":
             try:
                 lang_warning = lang_policy.advisory_lang_check(prompt, cwd, caller_fn=_read_caller)
@@ -627,7 +764,7 @@ async def _delegate_role_impl(
                 role=role_enum.value,
                 prompt=prompt,
                 tools_mode=resolved_tools,
-                one_way=one_way,
+                one_way=is_one_way,
                 ob_search_fn=ob_search_fn,
                 caller_fn=_read_caller,
             )
@@ -1143,7 +1280,8 @@ are skipped for the adversary role only."""
 
 
 async def _dispatch_delegate(prompt, complexity=None, role=None, orchestrator=None, model=None,
-                             mode=None, cwd=None, effort=None, class_=None, tools=None):
+                             mode=None, cwd=None, effort=None, class_=None, tools=None,
+                             priority=None, requested_verification_level=None, one_way=False):
     """The delegate tool body, shared by delegate and the async submit path (routing untouched)."""
     if role is not None and complexity is not None:
         return {
@@ -1153,12 +1291,22 @@ async def _dispatch_delegate(prompt, complexity=None, role=None, orchestrator=No
             "exhausted": False,
         }
     if role is not None:
-        return await _delegate_role_impl(role, prompt, orchestrator or "", mode, cwd,
-                                         effort=effort, data_class=class_, tools=tools)
+        return await _delegate_role_impl(
+            role, prompt, orchestrator or "", mode, cwd,
+            effort=effort, data_class=class_, tools=tools,
+            priority=priority,
+            requested_verification_level=requested_verification_level,
+            one_way=one_way,
+        )
     if complexity is None:
         return _missing_role()
-    return await _delegate_impl(complexity, prompt, model, mode, cwd,
-                                data_class=class_, tools=tools)
+    return await _delegate_impl(
+        complexity, prompt, model, mode, cwd,
+        data_class=class_, tools=tools,
+        priority=priority,
+        requested_verification_level=requested_verification_level,
+        one_way=one_way,
+    )
 
 
 def _run_job_blocking(job_id: str, params: dict[str, Any]) -> None:
@@ -1254,10 +1402,18 @@ def create_server():
             effort: str | None = None,
             class_: Annotated[str | None, Field(validation_alias="class")] = None,
             tools: str | None = None,
+            priority: str | None = None,
+            requested_verification_level: str | None = None,
+            one_way: bool = False,
         ) -> dict[str, Any]:
             # The description above is generated from config.ROLES (_delegate_description).
-            return await _dispatch_delegate(prompt, complexity, role, orchestrator, model, mode,
-                                            cwd, effort, class_, tools)
+            return await _dispatch_delegate(
+                prompt, complexity, role, orchestrator, model, mode,
+                cwd, effort, class_, tools,
+                priority=priority,
+                requested_verification_level=requested_verification_level,
+                one_way=one_way,
+            )
 
         @server.tool()
         async def submit(
@@ -1271,6 +1427,9 @@ def create_server():
             effort: str | None = None,
             class_: Annotated[str | None, Field(validation_alias="class")] = None,
             tools: str | None = None,
+            priority: str | None = None,
+            requested_verification_level: str | None = None,
+            one_way: bool = False,
         ) -> dict[str, Any]:
             """Non-blocking delegate: same arguments, returns {job_id, status} at once.
 
@@ -1278,9 +1437,14 @@ def create_server():
             deadline (not the ~9-minute MCP client cap). Poll with status(job_id). Job state
             is stored on disk, so it survives server restarts.
             """
-            return _submit_job(dict(prompt=prompt, complexity=complexity, role=role,
-                                    orchestrator=orchestrator, model=model, mode=mode, cwd=cwd,
-                                    effort=effort, class_=class_, tools=tools))
+            return _submit_job(dict(
+                prompt=prompt, complexity=complexity, role=role,
+                orchestrator=orchestrator, model=model, mode=mode, cwd=cwd,
+                effort=effort, class_=class_, tools=tools,
+                priority=priority,
+                requested_verification_level=requested_verification_level,
+                one_way=one_way,
+            ))
 
         @server.tool()
         async def status(job_id: str) -> dict[str, Any]:
@@ -1368,6 +1532,83 @@ def create_server():
                 deletes_data=deletes_data,
                 spends_money=spends_money,
                 max_age_s=max_age_s,
+            )
+
+        @server.tool()
+        async def route_execution(
+            task_summary: str,
+            data_locality: str = "annapurna",
+            required_tools: list[str] | None = None,
+            host_status: dict[str, Any] | None = None,
+            gpu_required: bool = False,
+            estimated_duration_s: float = 60,
+            priority: str = "normal",
+            provider: str | None = None,
+            fallback_providers: list[str] | None = None,
+            provider_quotas: dict[str, Any] | None = None,
+            task_type: str | None = None,
+            complexity: str | None = None,
+            role: str | None = None,
+            available_skills: list[str] | None = None,
+            available_notes: list[str] | None = None,
+            model_context_window: int | None = None,
+            estimated_input_tokens: int | None = None,
+            prompt_caching: bool = True,
+            one_way: bool = False,
+            safety_critical: bool = False,
+            modifies_prod: bool = False,
+            sends_message: bool = False,
+            deletes_data: bool = False,
+            spends_money: bool = False,
+            touches_credentials: bool = False,
+            read_only: bool = False,
+            tools_mode: str | None = None,
+            requested_verification_level: str | None = None,
+            require_second_reviewer: bool | None = None,
+            require_tests: bool | None = None,
+            caller: str | None = None,
+        ) -> dict[str, Any]:
+            """Unified Phase 2 execution router (MSEE-293 / MSEE-181).
+
+            Returns placement, timing/quota pacing, context budget, verification level,
+            and decision_id, logged to brain-router-decisions.jsonl. Real caller identity
+            is read from BRAIN_ROUTER_CALLER; tool-supplied caller is logged as claimed_caller only.
+            """
+            from . import phase2_router
+
+            return phase2_router.route_execution(
+                task_summary=task_summary,
+                data_locality=data_locality,
+                required_tools=required_tools,
+                host_status=host_status,
+                gpu_required=gpu_required,
+                estimated_duration_s=estimated_duration_s,
+                priority=priority,
+                provider=provider,
+                fallback_providers=fallback_providers,
+                provider_quotas=provider_quotas,
+                task_type=task_type,
+                complexity=complexity,
+                role=role,
+                available_skills=available_skills,
+                available_notes=available_notes,
+                model_context_window=model_context_window,
+                estimated_input_tokens=estimated_input_tokens,
+                prompt_caching=prompt_caching,
+                one_way=one_way,
+                safety_critical=safety_critical,
+                modifies_prod=modifies_prod,
+                sends_message=sends_message,
+                deletes_data=deletes_data,
+                spends_money=spends_money,
+                touches_credentials=touches_credentials,
+                read_only=read_only,
+                tools_mode=tools_mode,
+                requested_verification_level=requested_verification_level,
+                require_second_reviewer=require_second_reviewer,
+                require_tests=require_tests,
+                caller=caller,
+                caller_fn=_read_caller,
             )
     else:
         server = Server("mcp-brain-router")
@@ -1636,6 +1877,122 @@ def create_server():
                         "max_age_s": {"type": "integer"},
                     },
                     "required": ["task_summary", "task_type", "structured_input"],
+                },
+            )
+        )
+
+        @server.call_tool()
+        async def route_execution_tool(
+            task_summary: str,
+            data_locality: str = "annapurna",
+            required_tools: list[str] | None = None,
+            host_status: dict[str, Any] | None = None,
+            gpu_required: bool = False,
+            estimated_duration_s: float = 60,
+            priority: str = "normal",
+            provider: str | None = None,
+            fallback_providers: list[str] | None = None,
+            provider_quotas: dict[str, Any] | None = None,
+            task_type: str | None = None,
+            complexity: str | None = None,
+            role: str | None = None,
+            available_skills: list[str] | None = None,
+            available_notes: list[str] | None = None,
+            model_context_window: int | None = None,
+            estimated_input_tokens: int | None = None,
+            prompt_caching: bool = True,
+            one_way: bool = False,
+            safety_critical: bool = False,
+            modifies_prod: bool = False,
+            sends_message: bool = False,
+            deletes_data: bool = False,
+            spends_money: bool = False,
+            touches_credentials: bool = False,
+            read_only: bool = False,
+            tools_mode: str | None = None,
+            requested_verification_level: str | None = None,
+            require_second_reviewer: bool | None = None,
+            require_tests: bool | None = None,
+            caller: str | None = None,
+        ):
+            from . import phase2_router
+
+            res = phase2_router.route_execution(
+                task_summary=task_summary,
+                data_locality=data_locality,
+                required_tools=required_tools,
+                host_status=host_status,
+                gpu_required=gpu_required,
+                estimated_duration_s=estimated_duration_s,
+                priority=priority,
+                provider=provider,
+                fallback_providers=fallback_providers,
+                provider_quotas=provider_quotas,
+                task_type=task_type,
+                complexity=complexity,
+                role=role,
+                available_skills=available_skills,
+                available_notes=available_notes,
+                model_context_window=model_context_window,
+                estimated_input_tokens=estimated_input_tokens,
+                prompt_caching=prompt_caching,
+                one_way=one_way,
+                safety_critical=safety_critical,
+                modifies_prod=modifies_prod,
+                sends_message=sends_message,
+                deletes_data=deletes_data,
+                spends_money=spends_money,
+                touches_credentials=touches_credentials,
+                read_only=read_only,
+                tools_mode=tools_mode,
+                requested_verification_level=requested_verification_level,
+                require_second_reviewer=require_second_reviewer,
+                require_tests=require_tests,
+                caller=caller,
+                caller_fn=_read_caller,
+            )
+            return [TextContent(type="text", text=json.dumps(res, indent=2))]
+
+        server.register_tool(
+            Tool(
+                name="route_execution",
+                description="Unified Phase 2 execution router (MSEE-293 / MSEE-181).",
+                inputSchema={
+                    "type": "object",
+                    "properties": {
+                        "task_summary": {"type": "string"},
+                        "data_locality": {"type": "string"},
+                        "required_tools": {"type": "array", "items": {"type": "string"}},
+                        "host_status": {"type": "object"},
+                        "gpu_required": {"type": "boolean"},
+                        "estimated_duration_s": {"type": "number"},
+                        "priority": {"type": "string"},
+                        "provider": {"type": "string"},
+                        "fallback_providers": {"type": "array", "items": {"type": "string"}},
+                        "provider_quotas": {"type": "object"},
+                        "task_type": {"type": "string"},
+                        "complexity": {"type": "string"},
+                        "role": {"type": "string"},
+                        "available_skills": {"type": "array", "items": {"type": "string"}},
+                        "available_notes": {"type": "array", "items": {"type": "string"}},
+                        "model_context_window": {"type": "integer"},
+                        "estimated_input_tokens": {"type": "integer"},
+                        "prompt_caching": {"type": "boolean"},
+                        "one_way": {"type": "boolean"},
+                        "safety_critical": {"type": "boolean"},
+                        "modifies_prod": {"type": "boolean"},
+                        "sends_message": {"type": "boolean"},
+                        "deletes_data": {"type": "boolean"},
+                        "spends_money": {"type": "boolean"},
+                        "touches_credentials": {"type": "boolean"},
+                        "read_only": {"type": "boolean"},
+                        "tools_mode": {"type": "string"},
+                        "requested_verification_level": {"type": "string"},
+                        "require_second_reviewer": {"type": "boolean"},
+                        "require_tests": {"type": "boolean"},
+                        "caller": {"type": "string"},
+                    },
+                    "required": ["task_summary"],
                 },
             )
         )
